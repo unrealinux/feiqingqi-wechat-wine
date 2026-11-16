@@ -22,6 +22,7 @@ const API = {
   addDraft: 'https://api.weixin.qq.com/cgi-bin/draft/add',
   updateDraft: 'https://api.weixin.qq.com/cgi-bin/draft/update',
   getDraftCount: 'https://api.weixin.qq.com/cgi-bin/draft/count',
+  getArticleSummary: 'https://api.weixin.qq.com/datacube/getarticlesummary',
 };
 
 // 微信官方限制
@@ -275,6 +276,27 @@ class WeChatClient {
         throw new WeChatError(describeApiError(res.data, '查询草稿数'), res.data);
       }
       return res.data;
+    });
+  }
+
+  /**
+   * 图文群发每日数据（单篇粒度）。
+   * 微信限制：查询跨度最多 1 天；只统计**群发**过的文章（「发表」不算）。
+   * @param {string} beginDate YYYY-MM-DD
+   * @param {string} [endDate] 默认同 beginDate
+   * @returns {Promise<Array>} 原始 list
+   */
+  getArticleSummary(beginDate, endDate = beginDate) {
+    return this.withToken(async (token) => {
+      const res = await axios.post(
+        `${this.endpoints.getArticleSummary}?access_token=${token}`,
+        { begin_date: beginDate, end_date: endDate },
+        { timeout: this.timeout }
+      );
+      if (res.data.errcode) {
+        throw new WeChatError(describeApiError(res.data, '拉取图文群发数据'), res.data);
+      }
+      return res.data.list || [];
     });
   }
 

@@ -102,6 +102,18 @@ describe('素材格式', () => {
     expect(p).toContain('旧标题0');
     expect(p).toContain('旧标题59');
   });
+
+  test('标题要带点击理由，禁止「品种名 + 冒号」的教材式写法', () => {
+    const p = buildUserPrompt({ materials: [] });
+    expect(p).toContain('点开的理由');
+    expect(p).toContain('教材式标题');
+  });
+
+  test('结尾要求一句引导（关注 / 在看 / 留言）', () => {
+    const p = buildUserPrompt({ materials: [] });
+    expect(p).toContain('一句引导');
+    expect(p).toContain('关注公众号');
+  });
 });
 
 describe('extractJson', () => {
@@ -294,6 +306,20 @@ describe('结构硬门槛', () => {
     const r = checkStructure(longSpec({ digest: '本文详解这个产区' }));
     expect(r.errors).toEqual([]);
     expect(r.warnings.join()).toMatch(/自称「本文」/);
+  });
+
+  test('结尾没有引导只告警（关注 / 在看 / 留言）', () => {
+    const spec = longSpec();
+    spec.content = spec.content.map((b) => (b.type === 'end' ? { type: 'end', text: '就说到这里。' } : b));
+    const r = checkStructure(spec);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.join()).toMatch(/结尾缺引导/);
+  });
+
+  test('结尾带引导时不告警', () => {
+    const spec = longSpec();
+    spec.content = spec.content.map((b) => (b.type === 'end' ? { type: 'end', text: '下次选酒不妨试试。觉得有用点个在看。' } : b));
+    expect(checkStructure(spec).warnings.join()).not.toMatch(/结尾缺引导/);
   });
 });
 

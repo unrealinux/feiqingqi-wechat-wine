@@ -17,7 +17,7 @@ const DEFAULTS = {
   colorFrom: '#1a1a2e',
   colorTo: '#b8860b',
   accent: '#ffd54f',
-  footer: 'feiqingqi WeChat MP',
+  footer: '红酒顾问',
   maxLines: 3,
   titleFontSize: 40,
   subtitleFontSize: 20,
@@ -111,7 +111,7 @@ function buildCoverSvg(spec, options = {}) {
     throw new Error('封面数据必须是对象（至少包含 title）');
   }
 
-  const opt = { ...DEFAULTS, ...options };
+  const opt = { ...DEFAULTS, footer: process.env.COVER_FOOTER || DEFAULTS.footer, ...options };
   const { width, height } = opt;
 
   const showTitle = opt.showTitle === true;
@@ -180,7 +180,7 @@ ${categoryEl}
  * @returns {Promise<Buffer>}
  */
 function renderCoverPng(spec, options = {}) {
-  const opt = { ...DEFAULTS, ...options };
+  const opt = { ...DEFAULTS, footer: process.env.COVER_FOOTER || DEFAULTS.footer, ...options };
   let svg;
   try {
     svg = buildCoverSvg(spec, opt);

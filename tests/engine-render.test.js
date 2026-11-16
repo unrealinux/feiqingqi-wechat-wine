@@ -18,7 +18,7 @@ const {
   BLOCK_SPEC
 } = require('../engine/blocks');
 const { buildArticle, validateSpec, articleStats, ARTICLE_FIELDS } = require('../engine/article');
-const { buildCoverSvg, renderCoverPng, wrapByWidth, escapeXml } = require('../engine/cover');
+const { buildCoverSvg, renderCoverPng, wrapByWidth, escapeXml, DEFAULTS: COVER_DEFAULTS } = require('../engine/cover');
 
 const ARTICLES_DIR = path.resolve(__dirname, '..', 'articles');
 const loadSpec = (name) => JSON.parse(fs.readFileSync(path.join(ARTICLES_DIR, `${name}.json`), 'utf8'));
@@ -419,7 +419,7 @@ describe('cover', () => {
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).not.toContain('A &amp; B');
     expect(svg).not.toContain('WINE');
-    expect(svg).toContain('feiqingqi WeChat MP');
+    expect(svg).toContain(COVER_DEFAULTS.footer);
   });
 
   test('buildCoverSvg should stay valid when the title contains quotes', () => {

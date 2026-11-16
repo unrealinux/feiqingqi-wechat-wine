@@ -178,7 +178,7 @@ function buildUserPrompt({ materials = [], category = '', now = new Date(), avoi
 
 JSON 结构（字段名与类型必须完全一致）：
 {
-  "title": "文章标题，不超过 24 个中文字符，不要 emoji 堆砌，不要「盘点/速递/日报」类模板词",
+  "title": "文章标题，12~22 个中文字符。用「具体场景 / 利益点 + 反差或疑问」给人一个点开的理由；反差必须落在同一件事上（如「贵的不一定更好喝」），不要把两条不相干的素材硬拼成前后半句；不要写成「品种名或产区名 + 冒号」的教材式标题（如「佳丽酿：被遗忘的品种」），不要「盘点/速递/日报」，不要 emoji 堆砌。标题里的数字必须来自素材",
   "digest": "摘要，不超过 100 字，会显示在公众号推送卡片上",
   "category": "${category || `从这些里选一个最贴切的：${ALLOWED_CATEGORIES.join(' / ')}`}",
   "tags": ["3~8 个中文标签"],
@@ -190,7 +190,10 @@ content 只能使用下面这些块类型（type 字段写英文原名）：
 
 写作要求：
 1. 从多条素材中提炼**一条主线**（一个观点或一个实用问题），围绕它展开，绝不逐条罗列新闻。
+   如果几条素材彼此不相干，就只选跟主线最相关的那一条写透，其余不要往正文里塞；
+   标题也只能描述主线那一件事，不得把第二个素材并列到标题里。
 2. 结构：title -> subtitle -> lead -> 3~6 个 h2（每个 h2 下 2~4 个 p，可用 list/tip/table 增强）-> end。
+   end 必须是「一句自然收尾」+「一句引导」（从「关注公众号」「点个在看」「留言说说」里选一个，口语化），不要写成「本文完」这种模板腔。
 3. 全文 **不少于 ${LENGTH.min} 字**（硬要求，不足会被打回重写）：3~6 个 h2，每个 h2 下至少 3 个 p，全文 content 数组不少于 20 个块。
 4. 内容要写实、写满：每段 80~180 字，讲成因、讲场景、讲怎么选怎么喝，不要用一句话敷衍小节。
 5. **素材里没有出现的数字（年份、价格、评分、百分比、销量）一律不要写**；宁少勿编。
@@ -373,6 +376,10 @@ function checkStructure(spec) {
   const selfRef = shell.match(/本文|以上|作为AI|作为人工智能/);
   if (selfRef) {warnings.push(`标题/摘要出现自称「${selfRef[0]}」，建议改成人话`);}
   if (spec && (!Array.isArray(spec.tags) || spec.tags.length < 3)) {warnings.push('标签少于 3 个');}
+  const endBlock = blocks.filter((b) => b && b.type === 'end').pop();
+  if (endBlock && !/关注|在看|留言|点赞|转发/.test(String(endBlock.text || ''))) {
+    warnings.push('结尾缺引导（关注 / 在看 / 留言），白丢一次传播机会');
+  }
   if (count('table') && blocks.some((b) => b.type === 'table' && (!b.rows || !b.rows.length))) {
     warnings.push('有空的 table 块');
   }

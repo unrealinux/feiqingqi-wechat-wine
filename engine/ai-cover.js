@@ -347,7 +347,7 @@ function buildOverlaySvg(spec = {}, options = {}) {
   const width = options.width || DEFAULTS.width;
   const height = options.height || DEFAULTS.height;
   const accent = options.accent || DEFAULTS.accent;
-  const footer = options.footer || DEFAULTS.footer;
+  const footer = options.footer || process.env.COVER_FOOTER || DEFAULTS.footer;
   const pad = options.pad || 56;
   const titleFontSize = options.titleFontSize || 46;
   const lineHeight = Math.round(titleFontSize * 1.28);

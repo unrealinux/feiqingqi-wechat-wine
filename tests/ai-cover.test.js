@@ -107,7 +107,7 @@ describe('buildOverlaySvg', () => {
     const svg = buildOverlaySvg(SPEC, { width: 1200, height: 630 });
     expect(svg).not.toContain('采收季');
     expect(svg).not.toContain('WINE-KNOWLEDGE');
-    expect(svg).toContain('feiqingqi WeChat MP');
+    expect(svg).toContain('红酒顾问');
     // 没有叠加文字时不再画底部渐变
     expect(svg).not.toContain('<rect x="0" y=');
   });

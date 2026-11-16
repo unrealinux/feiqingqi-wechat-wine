@@ -16,6 +16,7 @@
     "wechat:watch:once": "node tools/ip-watch.js",
     "notify:verify": "node tools/verify-notify.js",
     "publish:pending": "node tools/publish-pending.js",
+    "stats": "node tools/stats.js",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "lint": "eslint .",
