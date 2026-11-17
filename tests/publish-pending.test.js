@@ -15,6 +15,8 @@ const {
   listArticleFiles,
   planPublishing,
   planBatch,
+  markDraftStatus,
+  staleReviewFiles,
   publishPending,
   parseCliArgs,
   DEFAULT_LIMIT
@@ -198,12 +200,57 @@ describe('publishPending', () => {
   });
 });
 
+describe('markDraftStatus（草稿是否还在草稿箱）', () => {
+  test('存活记 alive，消失记 removed，只动有 mediaId 的条目', () => {
+    const state = {
+      a: { mediaId: 'M1', publishedAt: 'x' },
+      b: { mediaId: 'M2', publishedAt: 'x' },
+      c: { baseline: true }
+    };
+    const changed = markDraftStatus(state, ['M1'], '2026-11-17T00:00:00.000Z');
+    expect(changed).toBe(2);
+    expect(state.a).toMatchObject({ mediaId: 'M1', draftStatus: 'alive', draftCheckedAt: '2026-11-17T00:00:00.000Z' });
+    expect(state.b.draftStatus).toBe('removed');
+    expect(state.c).toEqual({ baseline: true });
+  });
+
+  test('重复检查不重复计入变更', () => {
+    const state = { a: { mediaId: 'M1' } };
+    markDraftStatus(state, ['M1'], 't1');
+    expect(markDraftStatus(state, ['M1'], 't2')).toBe(0);
+  });
+});
+
+describe('staleReviewFiles（_review 僵尸稿）', () => {
+  test('按 mtime 挑出超过 N 天的稿子', () => {
+    const dir = path.join(tmpDir, '_review');
+    fs.mkdirSync(dir, { recursive: true });
+    const oldFile = path.join(dir, 'old.json');
+    const newFile = path.join(dir, 'new.json');
+    fs.writeFileSync(oldFile, '{}');
+    fs.writeFileSync(newFile, '{}');
+    const now = Date.now();
+    const tenDaysAgo = (now - 10 * 86400000) / 1000;
+    fs.utimesSync(oldFile, tenDaysAgo, tenDaysAgo);
+
+    expect(staleReviewFiles({ dir, days: 7, now })).toEqual(['old.json']);
+    expect(staleReviewFiles({ dir, days: 30, now })).toEqual([]);
+    expect(staleReviewFiles({ dir: path.join(tmpDir, 'nope'), now })).toEqual([]);
+  });
+});
+
 describe('parseCliArgs', () => {
   test('解析开关与可重复的 --file', () => {
     const o = parseCliArgs(['--dry-run', '--force', '--include-existing', '--quiet',
       '--file', 'articles/a.json', '--file', 'articles/b.json']);
     expect(o).toMatchObject({ dryRun: true, force: true, includeExisting: true, quiet: true });
     expect(o.files).toEqual(['articles/a.json', 'articles/b.json']);
+  });
+
+  test('--draft-check / --baseline 可解析', () => {
+    expect(parseCliArgs(['--draft-check']).draftCheck).toBe(true);
+    expect(parseCliArgs(['--baseline']).baseline).toBe(true);
+    expect(parseCliArgs([])).toMatchObject({ draftCheck: false, baseline: false });
   });
 
   test('解析 --limit，非法值回落到默认上限', () => {

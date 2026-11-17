@@ -66,12 +66,13 @@ node engine/cli.js articles/xxx.json --update-draft <media_id>  # 更新已有�
 ## 目录结构
 
 ```
-articles/              99 篇文章数据（唯一真相）
+articles/              文章数据（唯一真相）
   _superseded/         同名冲突中被取代的版本（不参与发布）
   _incoming/           抓取草稿暂存区（不参与 --all，gitignore）
+    _used/             已用过/过期素材归档（--prune 维护）
   _review/             自动写稿的人工过目区（不参与 --all，满意后手工移到顶层）
 engine/                渲染引擎
-  blocks.js            17 种内容块的校验与渲染分发
+  blocks.js            18 种内容块的校验与渲染分发（含 img）
   themes/              classic（第一代风格）/ rich（主题色风格）
   cover.js             矢量封面（SVG -> PNG，带兜底）
   ai-cover.js          AI 写实封面（GLM / Z-Image / Gemini，失败回退 cover.js）
@@ -89,10 +90,12 @@ tools/
   check-wechat-ip.js   发布前自检（出口 IP / 白名单 / 凭据）
   ip-watch.js          出口 IP 变化监控 + 告警
   publish-pending.js   发布未发布的文章（幂等，供定时任务调用）
-  notifier.js          统一通知（Webhook / 邮件）
+  notifier.js          统一通知（Webhook / 邮件 / 桌面兜底）
   verify-notify.js     通知链路验证（本地模拟，无需凭据）
+  stats.js             图文数据复盘（阅读量 / 分类 / 标题长度）
+  cron/                Linux cron 包装器与安装脚本（run.sh / install.sh）
   win/                 Windows 任务计划（IP 监控 + 内容发布 + 自动写稿，纯 ASCII + CRLF）
-tests/                 438 个测试（20 个套件）
+tests/                 完整测试套件（npm test）
 archive/first-gen/     第一代新闻聚合流水线（已归档，不参与 CI）
 output/                生成产物（gitignore）
 logs/                  日志与监控状态（gitignore）
@@ -118,6 +121,11 @@ logs/                  日志与监控状态（gitignore）
 | `npm run engine:verify` | 与历史产物做回归比对 |
 | `npm run engine:extract` | 从 `build_*.py` 提取数据（迁移工具） |
 | `npm run news:fetch` | **抓取 RSS -> 引擎草稿**（写入 `articles/_incoming/`） |
+| `npm run news:fetch -- --prune` | 归档已用过 / 超 30 天的素材到 `_incoming/_used/` |
+| `npm run news:fetch -- --allow-off-topic` | 不过滤烈酒/啤酒题材（默认过滤） |
+| `npm run publish:pending -- --draft-check` | 核对状态表里的草稿是否还在草稿箱 |
+| `npm run publish:pending -- --baseline` | 把现有文章全部记为已处理（不发草稿，状态丢失后用） |
+| `npm run stats` | **阅读量复盘**（图文群发数据；未认证号用 `--from 导出.csv`） |
 | `npm test` | 运行全部测试 |
 | `npm run lint` | ESLint |
 
@@ -230,6 +238,29 @@ tools\win\setup-task.cmd uninstall
 > 则不会重复（`publish-pending.js` 本身幂等，不会重复建草稿）。
 > 仍然需要**已登录**才会运行（任务以「当前用户、只使用交互方式」注册）。
 > 重跑 `setup-*.cmd` 不会再把该选项抹回关闭。
+
+### 挂到 Linux cron
+
+Linux 上不要手敲 crontab，跑这一个脚本（幂等，只覆盖本仓库的任务）：
+
+```bash
+tools/cron/install.sh
+```
+
+| 时间 | 任务 |
+|---|---|
+| 07:30 / 14:30 | 抓素材 → 写稿 → AI 封面 → 建草稿 |
+| 11:00 | 补发上次失败的草稿（幂等） |
+| 每小时 :05 | 出口 IP 自检 |
+
+执行入口统一是 `tools/cron/run.sh <generate|publish|ipwatch>`，它负责四件事：
+
+1. `cd` 到仓库根 —— `.env` 是按当前目录读的，cron 默认在 `$HOME`
+2. 用绝对路径找 node —— cron 的 `PATH` 只有 `/usr/bin:/bin`
+3. `flock` 防重叠 —— 写稿要跑几分钟，两次任务重叠会抢同一批素材和状态文件
+4. 日志加时间戳 + 超过 1MB 轮转保留 7 份 —— `logs/{generate,publish,ipwatch}.log`
+
+改时间只改 `tools/cron/install.sh` 里的三行，重跑即可。
 
 ### 定时发布内容（新建草稿）
 

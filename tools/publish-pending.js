@@ -23,6 +23,8 @@
  *   node tools/publish-pending.js --include-existing   # 连现有文章一起发
  *   node tools/publish-pending.js --file articles/x.json [--file ...]
  *   node tools/publish-pending.js --force              # 忽略状态与安全阀，全部重发
+ *   node tools/publish-pending.js --draft-check        # 核对状态表里的草稿是否还在草稿箱
+ *   node tools/publish-pending.js --baseline           # 把当前所有文章记为「已处理」，不发草稿
  *
  * 安全阀（为什么不是「有几篇发几篇」）：
  *   logs/publish-state.json 一旦丢失/被重置，所有历史文章都会变成「待发布」。
@@ -42,6 +44,7 @@ const { alert } = require('./notifier');
 
 const ROOT = path.resolve(__dirname, '..');
 const ARTICLES_DIR = path.join(ROOT, 'articles');
+const REVIEW_DIR = path.join(ARTICLES_DIR, '_review');
 
 /** 正常情况单次最多发几篇（防止一次给草稿箱灌一堆） */
 const DEFAULT_LIMIT = 5;
@@ -134,6 +137,8 @@ function parseCliArgs(argv) {
     dryRun: argv.includes('--dry-run'),
     force: argv.includes('--force'),
     includeExisting: argv.includes('--include-existing'),
+    draftCheck: argv.includes('--draft-check'),
+    baseline: argv.includes('--baseline'),
     quiet: argv.includes('--quiet'),
     help: argv.includes('-h') || argv.includes('--help'),
     limit,
@@ -164,6 +169,32 @@ function usage() {
   console.log(m ? m[1].replace(/^\s*\* ?/gm, '').trim() : '(无帮助文本)');
 }
 
+/**
+ * 用草稿箱里实际存在的 id 更新状态表。
+ * 在后台「发表」过的草稿会从草稿箱消失，状态表里的 mediaId 就此失效。
+ * @returns {number} 状态发生变化的条数
+ */
+function markDraftStatus(state, aliveIds, now = new Date().toISOString()) {
+  const alive = new Set(aliveIds || []);
+  let changed = 0;
+  for (const [name, entry] of Object.entries(state)) {
+    if (!entry || typeof entry !== 'object' || !entry.mediaId) {continue;}
+    const status = alive.has(entry.mediaId) ? 'alive' : 'removed';
+    if (entry.draftStatus !== status) {changed += 1;}
+    state[name] = { ...entry, draftStatus: status, draftCheckedAt: now };
+  }
+  return changed;
+}
+
+/** _review/ 里躺太久没人处理的稿子（它们不会被 publish-pending 扫到，永远发不出去） */
+function staleReviewFiles({ dir = REVIEW_DIR, days = 7, now = Date.now() } = {}) {
+  if (!fs.existsSync(dir)) {return [];}
+  const maxAge = days * 86400000;
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.json') && now - fs.statSync(path.join(dir, f)).mtimeMs > maxAge);
+}
+
 async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
   if (cli.help) {usage(); return 0;}
@@ -179,6 +210,57 @@ async function main() {
   });
 
   const say = cli.quiet ? () => {} : (...a) => console.log(...a);
+
+  if (cli.draftCheck) {
+    const { WeChatClient } = require('../engine/wechat');
+    const client = new WeChatClient();
+    const items = [];
+    let total = 0;
+    try {
+      let offset = 0;
+      for (let page = 0; page < 10; page += 1) {
+        const r = await client.listDrafts({ offset, count: 20 });
+        total = r.total;
+        items.push(...r.items);
+        offset += r.items.length;
+        if (!r.items.length || offset >= total) {break;}
+      }
+    } catch (err) {
+      console.error(`❌ 读取草稿列表失败：${String(err.message).split('\n')[0]}`);
+      return 1;
+    }
+
+    const changed = markDraftStatus(state, items.map((i) => i.media_id));
+    saveState(statePath, state);
+    const entries = Object.values(state).filter((v) => v && v.draftStatus);
+    const alive = entries.filter((v) => v.draftStatus === 'alive').length;
+    const removed = entries.filter((v) => v.draftStatus === 'removed').length;
+    say(`🔎 草稿箱现有 ${total} 篇 ｜ 状态表：仍在 ${alive} 篇 ｜ 已不在草稿箱 ${removed} 篇${changed ? '（已更新）' : ''}`);
+    if (removed) {
+      say('   已不在草稿箱 = 大概率已在后台发表过；对它们 --update-draft 会失败，重新出稿用 --publish。');
+    }
+    return 0;
+  }
+
+  // _review/ 不在发布扫描范围内，躺太久的稿子永远不会被发出去
+  const staleReview = staleReviewFiles();
+  if (staleReview.length) {
+    say(`⚠️  articles/_review/ 里有 ${staleReview.length} 篇超过 7 天没人处理（不会自动发布）：`);
+    staleReview.slice(0, 5).forEach((f) => say(`     ${f}`));
+    await alert({
+      title: `${staleReview.length} 篇审稿稿已搁置超 7 天`,
+      level: 'warn',
+      lines: [staleReview.slice(0, 3).join('、'), '满意就 mv 到 articles/，不要就删掉']
+    });
+  }
+
+  if (cli.baseline) {
+    const at = new Date().toISOString();
+    for (const f of pending) {state[nameOf(f)] = { baseline: true, recordedAt: at };}
+    saveState(statePath, state);
+    say(`📌 已把 ${pending.length} 篇文章标为基线（不建草稿）；以后新出现的文章才会进队列。`);
+    return 0;
+  }
 
   const plan = planBatch({ pending, limit: cli.limit, force: cli.force });
 
@@ -261,6 +343,8 @@ module.exports = {
   listArticleFiles,
   planPublishing,
   planBatch,
+  markDraftStatus,
+  staleReviewFiles,
   publishPending,
   parseCliArgs,
   DEFAULT_LIMIT,
