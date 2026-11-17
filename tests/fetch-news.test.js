@@ -35,7 +35,8 @@ const {
   buildDrafts,
   writeDrafts,
   parseArgs,
-  planPrune
+  planPrune,
+  vacuumUsed
 } = require('../tools/fetch-news');
 const { buildArticle, validateSpec, CATEGORIES } = require('../engine/article');
 
@@ -428,6 +429,29 @@ describe('planPrune（素材归档）', () => {
     ], { used: new Set(), now });
     expect(plan.stale).toEqual(['old']);
     expect(plan.keep).toEqual(['new']);
+  });
+});
+
+describe('vacuumUsed（清理归档区）', () => {
+  test('只删超过保留期的归档', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'used-')), '_used');
+    fs.mkdirSync(dir, { recursive: true });
+    const oldFile = path.join(dir, 'old.json');
+    const newFile = path.join(dir, 'new.json');
+    fs.writeFileSync(oldFile, '{}');
+    fs.writeFileSync(newFile, '{}');
+    const now = Date.now();
+    const longAgo = (now - 100 * 86400000) / 1000;
+    fs.utimesSync(oldFile, longAgo, longAgo);
+
+    expect(vacuumUsed({ dir, days: 90, now })).toBe(1);
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(fs.existsSync(newFile)).toBe(true);
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+  });
+
+  test('目录不存在时返回 0', () => {
+    expect(vacuumUsed({ dir: path.join(require('os').tmpdir(), 'nope-used') })).toBe(0);
   });
 });
 

@@ -7,7 +7,7 @@
 #      两个进程会同时写 logs/generate-state.json、抢同一批素材
 #   3. 日志没有时间戳就没法定位「哪次跑失败了」，只留一份 .1 也翻不了旧账
 #
-# 用法：tools/cron/run.sh generate|publish|ipwatch
+# 用法：tools/cron/run.sh generate|generate-review|publish|ipwatch|maintenance
 set -u
 
 TASK="${1:-}"
@@ -49,10 +49,14 @@ cd "$ROOT" || exit 1
 
 case "$TASK" in
   generate) CMD="$NODE tools/generate-article.js --fetch --publish" ;;
+  # 下午这次只写进 _review/：订阅号每天只有 1 次群发，
+  # 两篇都建草稿必然有一篇只能「发表」（粉丝收不到推送）。
+  generate-review) CMD="$NODE tools/generate-article.js --fetch --review" ;;
   publish) CMD="$NODE tools/publish-pending.js" ;;
   ipwatch) CMD="$NODE tools/ip-watch.js" ;;
+  maintenance) CMD="$NODE tools/fetch-news.js --prune --vacuum" ;;
   *)
-    echo "未知任务: $TASK（可用：generate / publish / ipwatch）" >&2
+    echo "未知任务: $TASK（可用：generate / generate-review / publish / ipwatch / maintenance）" >&2
     exit 2
     ;;
 esac

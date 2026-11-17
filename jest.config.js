@@ -1,7 +1,6 @@
 module.exports = {
   testEnvironment: 'node',
-  // 只跑活跃测试；第一代流水线的测试已归档到 archive/first-gen/tests/，
-  // 需要时用 `npx jest --config archive/first-gen/jest.config.js` 单独运行。
+  // 只跑活跃测试；第一代流水线的测试已随代码一起删除（git 历史可查）。
   testMatch: ['<rootDir>/tests/**/*.test.js'],
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/archive/'],
   collectCoverageFrom: [

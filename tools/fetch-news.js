@@ -12,7 +12,7 @@
  *   新闻原文不适合直接发公众号（版权、事实核对、文风）。本工具只做「素材入库」，
  *   产出的是合法草稿，人工编辑后再渲染 —— 与 engine「数据即内容」的模型一致。
  *
- * 与 archive/first-gen 的关系：
+ * 与第一代流水线的关系：
  *   这里是**重新实现**的窄接口（只做 RSS -> 草稿），不复活旧流水线的
  *   aggregator/generator/publisher。信息源清单在 tools/news-sources.js。
  *
@@ -24,6 +24,7 @@
  *   node tools/fetch-news.js --dry-run           # 只打印，不写文件
  *   node tools/fetch-news.js --allow-off-topic   # 不过滤烈酒/啤酒题材（默认过滤）
  *   node tools/fetch-news.js --prune             # 归档已用过 / 超 30 天的素材（不抓取）
+ *   node tools/fetch-news.js --prune --vacuum    # 顺便删掉 _used/ 里超 90 天的归档
  *   node tools/fetch-news.js --json              # 机器可读输出
  *
  * 草稿目录 articles/_incoming/ 是子目录，`engine/cli.js --all` 不会扫描，
@@ -489,7 +490,7 @@ function writeDrafts(drafts, outDir = DEFAULT_OUT) {
 }
 
 function parseArgs(argv) {
-  const opts = { source: '', limit: DEFAULT_LIMIT, out: DEFAULT_OUT, dryRun: false, json: false, help: false, allowOffTopic: false, prune: false };
+  const opts = { source: '', limit: DEFAULT_LIMIT, out: DEFAULT_OUT, dryRun: false, json: false, help: false, allowOffTopic: false, prune: false, vacuum: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     switch (arg) {
@@ -499,6 +500,7 @@ function parseArgs(argv) {
     case '--dry-run': opts.dryRun = true; break;
     case '--allow-off-topic': opts.allowOffTopic = true; break;
     case '--prune': opts.prune = true; break;
+    case '--vacuum': opts.vacuum = true; break;
     case '--json': opts.json = true; break;
     case '-h':
     case '--help': opts.help = true; break;
@@ -559,6 +561,26 @@ function pruneMaterials(opts = {}) {
   return counts;
 }
 
+/**
+ * 清理归档区里太旧的素材（默认 90 天）。
+ * 归档只增不减的话，_used/ 一年会攒几百 MB；新闻素材放 90 天也没人会回看。
+ * @returns {number} 删除的文件数
+ */
+function vacuumUsed({ dir = USED_DIR, days = 90, now = Date.now() } = {}) {
+  if (!fs.existsSync(dir)) {return 0;}
+  let removed = 0;
+  for (const f of fs.readdirSync(dir)) {
+    const p = path.join(dir, f);
+    try {
+      if (now - fs.statSync(p).mtimeMs > days * 86400000) {
+        fs.unlinkSync(p);
+        removed += 1;
+      }
+    } catch (err) { /* 单个文件删不掉不影响其余 */ }
+  }
+  return removed;
+}
+
 async function main() {
   let opts;
   try {
@@ -575,6 +597,10 @@ async function main() {
     const counts = pruneMaterials(opts);
     log(opts, `🧹 归档 ${counts.moved} 条（已用过 ${counts.used} ｜ 超 30 天 ${counts.stale}），保留 ${counts.keep} 条`);
     log(opts, `   归档目录：${path.relative(ROOT, USED_DIR)}`);
+    if (opts.vacuum) {
+      const removed = vacuumUsed({ dir: path.join(opts.out || DEFAULT_OUT, '_used') });
+      log(opts, `🗑  已删除 ${removed} 条超过 90 天的归档素材`);
+    }
     process.exit(0);
   }
 
@@ -683,5 +709,6 @@ module.exports = {
   writeDrafts,
   parseArgs,
   planPrune,
-  pruneMaterials
+  pruneMaterials,
+  vacuumUsed
 };

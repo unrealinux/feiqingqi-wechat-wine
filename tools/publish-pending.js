@@ -187,7 +187,7 @@ function markDraftStatus(state, aliveIds, now = new Date().toISOString()) {
 }
 
 /** _review/ 里躺太久没人处理的稿子（它们不会被 publish-pending 扫到，永远发不出去） */
-function staleReviewFiles({ dir = REVIEW_DIR, days = 7, now = Date.now() } = {}) {
+function staleReviewFiles({ dir = REVIEW_DIR, days = 14, now = Date.now() } = {}) {
   if (!fs.existsSync(dir)) {return [];}
   const maxAge = days * 86400000;
   return fs
@@ -245,10 +245,10 @@ async function main() {
   // _review/ 不在发布扫描范围内，躺太久的稿子永远不会被发出去
   const staleReview = staleReviewFiles();
   if (staleReview.length) {
-    say(`⚠️  articles/_review/ 里有 ${staleReview.length} 篇超过 7 天没人处理（不会自动发布）：`);
+    say(`⚠️  articles/_review/ 里有 ${staleReview.length} 篇超过 14 天没人处理（不会自动发布）：`);
     staleReview.slice(0, 5).forEach((f) => say(`     ${f}`));
     await alert({
-      title: `${staleReview.length} 篇审稿稿已搁置超 7 天`,
+      title: `${staleReview.length} 篇审稿稿已搁置超 14 天`,
       level: 'warn',
       lines: [staleReview.slice(0, 3).join('、'), '满意就 mv 到 articles/，不要就删掉']
     });

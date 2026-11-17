@@ -5,7 +5,7 @@ require('dotenv').config();
  *
  * 引擎只读取 `publish.{appId,appSecret,endpoints}`（见 engine/wechat.js）。
  * 第一代流水线的完整配置（采集 / LLM 生成 / 聚合 / Redis / 数据库 / 缓存等）
- * 已随流水线归档到 archive/first-gen/config.js，此处不再包含。
+ * 已随流水线一起删除（git 历史可查），此处不再包含。
  *
  * 注意：endpoints 的键名必须与 engine/wechat.js 顶部的 API 常量一致，
  * 否则 `{ ...API, ...config.publish.endpoints }` 的覆盖不会生效

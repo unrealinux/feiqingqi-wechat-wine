@@ -24,7 +24,7 @@
  * 因此 AUTO_ORDER 把 zhipu 放第一位；其余保留是为了「换个 key 就能用」而不必改代码。
  *
  * fail-closed：拿不到可用 provider 或调用失败时**抛错**，绝不返回模板拼贴的假稿。
- *   （红线同 archive/first-gen 的教训：宁可今天不出稿，也不往草稿箱塞低质内容。）
+ *   （红线来自第一代流水线的教训：宁可今天不出稿，也不往草稿箱塞低质内容。）
  */
 
 const LLMUnavailableError = class LLMUnavailableError extends Error {

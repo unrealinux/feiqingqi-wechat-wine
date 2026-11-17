@@ -81,7 +81,7 @@ describe('config.publish.endpoints', () => {
     expect(publish.appSecret).toBe('secret-from-test');
   });
 
-  test('不再包含第一代配置段（已内聚到 archive/first-gen/config.js）', () => {
+  test('不再包含第一代配置段（流水线已删除，根 config 只留 publish）', () => {
     const cfg = loadConfig();
     for (const legacy of ['crawl', 'generate', 'aggregate', 'redis', 'database', 'cache', 'performance']) {
       expect(cfg).not.toHaveProperty(legacy);

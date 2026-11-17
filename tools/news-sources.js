@@ -19,7 +19,7 @@
  *   —— 或返回 captcha 页，或 404，或 TLS 证书链不完整。因此默认清单暂时只有英文源。
  *   若找到可用的中文源，直接往这里加即可（建议先 `node tools/fetch-news.js --source X --dry-run` 验证）。
  *
- * 更多历史来源见 archive/first-gen/enhanced-sources.js（含拍卖行、产区专用、网站爬取）。
+ * 想扩展来源：优先加能稳定返回 RSS 的站点，加完先用 --source X --dry-run 验证。
  */
 
 const SOURCES = [
