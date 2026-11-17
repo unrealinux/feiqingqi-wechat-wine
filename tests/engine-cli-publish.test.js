@@ -155,6 +155,20 @@ describe('cli: --publish 与发布状态登记', () => {
     expect(imgAt).toBeGreaterThan(payload.content.indexOf('烧烤'));
   });
 
+  test('--section-images：每个 h2 后插一张，最多 3 张', async () => {
+    await processOne(ARTICLE, options({ sectionImages: true }));
+
+    // 1 张正文图 + 最多 3 张分节图
+    expect(client.uploadContentImage).toHaveBeenCalledTimes(4);
+    const payload = client.addDraft.mock.calls[0][0];
+    expect((payload.content.match(/mmbiz\.qpic\.cn/g) || []).length).toBe(4);
+  });
+
+  test('不给 --section-images 时只插一张正文图', async () => {
+    await processOne(ARTICLE, options());
+    expect(client.uploadContentImage).toHaveBeenCalledTimes(1);
+  });
+
   test('正文配图上传失败不影响建草稿', async () => {
     client.uploadContentImage.mockRejectedValue(new Error('uploadimg 45009'));
 

@@ -96,7 +96,7 @@ tools/
   cron/                Linux cron 包装器与安装脚本（run.sh / install.sh）
   win/                 Windows 任务计划（IP 监控 + 内容发布 + 自动写稿，纯 ASCII + CRLF）
 tests/                 完整测试套件（npm test）
-archive/first-gen/     第一代新闻聚合流水线（已归档，不参与 CI）
+archive/               归档说明（第一代流水线已删除，git 历史可查）
 output/                生成产物（gitignore）
 logs/                  日志与监控状态（gitignore）
 ```
@@ -118,6 +118,7 @@ logs/                  日志与监控状态（gitignore）
 | `npm run notify:verify` | **验证通知链路**（本地模拟，不需真实凭据） |
 | `npm run engine:check` | 校验 `articles/` 下全部数据 |
 | `npm run engine:render` | 渲染全部文章并生成封面与预览 |
+| `node engine/cli.js X --publish --section-images` | 建草稿时给每个 h2 配一张图（默认只配 1 张） |
 | `npm run engine:verify` | 与历史产物做回归比对 |
 | `npm run engine:extract` | 从 `build_*.py` 提取数据（迁移工具） |
 | `npm run news:fetch` | **抓取 RSS -> 引擎草稿**（写入 `articles/_incoming/`） |
@@ -247,13 +248,19 @@ Linux 上不要手敲 crontab，跑这一个脚本（幂等，只覆盖本仓库
 tools/cron/install.sh
 ```
 
-| 时间 | 任务 |
-|---|---|
-| 07:30 / 14:30 | 抓素材 → 写稿 → AI 封面 → 建草稿 |
-| 11:00 | 补发上次失败的草稿（幂等） |
-| 每小时 :05 | 出口 IP 自检 |
+| 时间 | 任务 | 产出 |
+|---|---|---|
+| 07:30 | 抓素材 → 写稿 → AI 封面 → 建草稿 | 当天群发用这一篇 |
+| 14:30 | 同上，但只写进 `articles/_review/` | 备选稿，人工挑 |
+| 11:00 | 补发上次失败的草稿（幂等） | 只补未建过草稿的 |
+| 每小时 :05 | 出口 IP 自检 | 白名单变了会告警 |
+| 每月 1 日 00:20 | 归档素材 + 清理 `_used/` | 控制 `_incoming` 体积 |
 
-执行入口统一是 `tools/cron/run.sh <generate|publish|ipwatch>`，它负责四件事：
+> 下午那次为什么不直接建草稿：订阅号每天只能群发 1 次，两篇都建草稿必然有一篇
+> 只能「发表」——粉丝收不到推送，等于白发。备选稿留在 `_review/`，超过 14 天
+> 会在 11:00 的任务里提醒。
+
+执行入口统一是 `tools/cron/run.sh <generate|generate-review|publish|ipwatch|maintenance>`，它负责四件事：
 
 1. `cd` 到仓库根 —— `.env` 是按当前目录读的，cron 默认在 `$HOME`
 2. 用绝对路径找 node —— cron 的 `PATH` 只有 `/usr/bin:/bin`
@@ -479,22 +486,23 @@ git diff --cached | grep -iE 'secret|api[_-]?key|BEGIN .* PRIVATE KEY'
 当前仓库只维护一条主线：**`engine/` 渲染引擎**（结构化数据 → 成品文章 → 公众号草稿）。
 
 第一代「新闻聚合」流水线（`crawler → aggregator → generator → publisher`，含调度器、
-`publish-*.js`、容器配置与相关文档）已**整体归档**到 `archive/first-gen/`：
+`publish-*.js`、容器配置、数据库/Redis 配置与相关文档）已于 2026-11 从工作区删除：
+长期停滞、与主线功能重复，活跃代码对它零依赖。完整内容仍可从 git 历史找回
 
-| | 当前主线 | 第一代（已归档） |
-|---|---|---|
-| 位置 | `engine/`、`tools/` | `archive/first-gen/` |
-| 入口 | `engine/cli.js` | `archive/first-gen/index.js` |
-| 内容来源 | `articles/*.json`（人工维护的结构化数据） | RSS / 网站抓取 |
-| 用途 | 专题文章生产 | 新闻聚合 |
-| 参与 CI | 是 | 否 |
+```bash
+git log --diff-filter=D --oneline -- archive/first-gen | head -1
+git checkout <那个 commit>^ -- archive/first-gen
+```
 
-归档原因：长期停滞、未验证可用、功能与引擎重复，且活跃代码对其**零依赖**。
-少数仍被主线使用的通用模块保留在根目录：`config.js`（`engine/wechat.js`）、
+| | 当前主线 |
+|---|---|
+| 位置 | `engine/`、`tools/`、`articles/` |
+| 入口 | `engine/cli.js` |
+| 内容来源 | `articles/*.json`（结构化数据）+ `tools/fetch-news.js` 抓的素材 |
+| 用途 | 专题文章生产 + 草稿发布 |
+
+少数仍被主线使用的通用模块保留在根目录：`config.js`（`engine/wechat.js`，仅 publish 段）、
 `proxy.js`（`tools/check-wechat-ip.js`）、`webhook.js`（`tools/notifier.js`）。
-其中根 `config.js` 已精简为仅供引擎的 `publish` 段，第一代完整配置内聚为
-`archive/first-gen/config.js`。
-详见 [archive/README.md](archive/README.md) 与 [archive/first-gen/README.md](archive/first-gen/README.md)。
 
 ### 归档能力的重新接入：`tools/fetch-news.js`
 
@@ -542,7 +550,6 @@ RSS 信息源 ──tools/fetch-news.js──► articles/_incoming/*.json（引
 
 - [engine/README.md](engine/README.md) —— 渲染引擎、数据格式、迁移指南
 - [archive/README.md](archive/README.md) —— 归档区说明
-- [archive/first-gen/docs/](archive/first-gen/docs/) —— 第一代流水线文档（信息源 / 每日调度 / 部署 / 快速开始）
 
 ## 已知问题
 

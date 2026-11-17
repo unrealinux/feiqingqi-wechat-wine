@@ -69,6 +69,7 @@ function parseArgs(argv) {
     coverAi: undefined,
     coverAiProvider: '',
     coverTitle: false,
+    sectionImages: false,
     coverCategory: false,
     html: false,
     publish: false,
@@ -90,6 +91,7 @@ function parseArgs(argv) {
     case '--no-cover-ai': opts.coverAi = false; break;
     case '--cover-ai-provider': opts.coverAiProvider = argv[++i] || ''; break;
     case '--cover-title': opts.coverTitle = true; break;
+    case '--section-images': opts.sectionImages = true; break;
     case '--cover-category': opts.coverCategory = true; break;
     case '--html': opts.html = true; break;
     case '--publish': opts.publish = true; break;
@@ -254,6 +256,32 @@ async function insertBodyImage(spec, article, coverBuffer, client, opts) {
   return src;
 }
 
+/**
+ * 分节配图（--section-images，默认关闭）：每个 h2 后面插一张，最多 3 张。
+ * 图片来源与正文图相同（失败就复用封面），成本随图片数线性增长。
+ */
+async function insertSectionImages(spec, article, coverBuffer, client, opts, max = 3) {
+  const { normalizeBodyImage } = require('./ai-cover');
+  const blocks = Array.isArray(spec.content) ? spec.content : [];
+  const heads = [];
+  blocks.forEach((b, i) => { if (b && b.type === 'h2') {heads.push(i);} });
+
+  const targets = heads.slice(0, max);
+  let inserted = 0;
+  // 从后往前插，避免下标错位
+  for (let n = targets.length - 1; n >= 0; n -= 1) {
+    const at = targets[n] + 1;
+    try {
+      const src = await client.uploadContentImage(await normalizeBodyImage(coverBuffer), `section-${n}.jpg`);
+      blocks.splice(at, 0, { type: 'img', src });
+      inserted += 1;
+    } catch (err) {
+      log(opts, `   ⚠️  第 ${n + 1} 节配图跳过：${String(err.message).split('\n')[0]}`);
+    }
+  }
+  return inserted;
+}
+
 async function processOne(file, opts) {
   const spec = JSON.parse(fs.readFileSync(file, 'utf8'));
   const name = spec.name || path.basename(file, '.json');
@@ -333,6 +361,14 @@ async function processOne(file, opts) {
       await insertBodyImage(spec, article, coverBuffer, client, opts);
       article = buildArticle(spec, { author: opts.author, date: opts.date });
       log(opts, '   🖼  正文配图已插入');
+
+      if (opts.sectionImages) {
+        const inserted = await insertSectionImages(spec, article, coverBuffer, client, opts);
+        if (inserted) {
+          article = buildArticle(spec, { author: opts.author, date: opts.date });
+          log(opts, `   🖼  分节配图 ${inserted} 张`);
+        }
+      }
     } catch (err) {
       log(opts, `   ⚠️  正文配图跳过：${String(err.message).split('\n')[0]}`);
     }
@@ -431,4 +467,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage };
+module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage, insertSectionImages };
