@@ -12,6 +12,7 @@
  *   url       RSS/Atom 地址
  *   language  zh / en
  *   type      内容类型，影响分类推断与标签
+ *   timeout   可选：单源超时（默认 15s，官方站慢的给宽一点）
  *
  * 关于中文源：
  *   归档版注册的中文源（红酒世界 / 葡萄酒资讯网 / 葡萄酒商业观察等）目前均不可用
@@ -28,7 +29,8 @@ const SOURCES = [
   { name: 'Wine Folly', url: 'https://winefolly.com/feed/', language: 'en', type: 'education' },
   { name: 'Vinography', url: 'https://www.vinography.com/feed/', language: 'en', type: 'blog' },
   { name: 'Liv-ex', url: 'https://www.liv-ex.com/feed/', language: 'en', type: 'market' },
-  { name: 'Bordeaux.com', url: 'https://www.bordeaux.com/en/rss', language: 'en', type: 'regional' }
+  // 官方站点时快时慢（实测 12s~超时），给它单独的更宽超时
+  { name: 'Bordeaux.com', url: 'https://www.bordeaux.com/en/rss', language: 'en', type: 'regional', timeout: 25000 }
 ];
 
 /** 按名称（不区分大小写、支持子串）筛选来源 */

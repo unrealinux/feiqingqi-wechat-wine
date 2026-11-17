@@ -348,6 +348,23 @@ function findUngroundedNumbers(spec, materialText) {
   return [...new Set(out)];
 }
 
+/**
+ * 标题/摘要里的数字必须能在素材里找到。
+ * 与正文分开算：标题是展示位，编一个「3 个真相」比正文写错更难发现，也不该放过。
+ */
+function findUngroundedHeadNumbers(spec, materialText) {
+  const pool = normalizeDigits(materialText);
+  const out = [];
+  for (const t of [spec && spec.title, spec && spec.digest]) {
+    if (typeof t !== 'string' || !t) {continue;}
+    for (const n of numbersIn(t)) {
+      if (n.length <= 2 && !n.includes('%')) {continue;}
+      if (!pool.includes(n)) {out.push(n);}
+    }
+  }
+  return [...new Set(out)];
+}
+
 /** 结构自查：硬门槛进 errors（会触发重生成），其余只告警。 */
 function checkStructure(spec) {
   const warnings = [];
@@ -437,6 +454,12 @@ function guardSpec(spec, { material = '', strict = true } = {}) {
     warnings.push(`正文含素材未出现的数字（请人工复核）: ${ungrounded.join('、')}`);
   }
 
+  const headNumbers = findUngroundedHeadNumbers(working, materialText);
+  if (headNumbers.length) {
+    const msg = `标题/摘要含素材未出现的数字: ${headNumbers.join('、')}`;
+    if (strict) {errors.push(msg);} else {warnings.push(msg);}
+  }
+
   const struct = checkStructure(working);
   errors.push(...struct.errors);
   warnings.push(...struct.warnings);
@@ -463,6 +486,7 @@ module.exports = {
   checkTerms,
   groundTableRows,
   findUngroundedNumbers,
+  findUngroundedHeadNumbers,
   checkStructure,
   slugify,
   finalizeSpec,

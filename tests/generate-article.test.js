@@ -20,6 +20,7 @@ const {
   pickMaterials,
   recentTitles,
   pickCategory,
+  archiveMaterials,
   buildName,
   generateSpec,
   parseCliArgs,
@@ -142,6 +143,18 @@ describe('选题去重', () => {
     expect(titles).toHaveLength(60);
     expect(titles).toContain('旧标题0');
     expect(titles).toContain('旧标题59');
+  });
+});
+
+describe('素材归档', () => {
+  test('用过的素材移到 _used/，失败不影响出稿', () => {
+    const src = path.join(tmpDir, 'news_1.json');
+    fs.writeFileSync(src, '{}');
+    expect(archiveMaterials([src], tmpDir)).toBe(1);
+    expect(fs.existsSync(src)).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, '_used', 'news_1.json'))).toBe(true);
+    // 不存在的文件只是跳过，不抛
+    expect(archiveMaterials([path.join(tmpDir, 'nope.json')], tmpDir)).toBe(0);
   });
 });
 

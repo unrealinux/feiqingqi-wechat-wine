@@ -34,7 +34,8 @@ const {
   collectSeen,
   buildDrafts,
   writeDrafts,
-  parseArgs
+  parseArgs,
+  planPrune
 } = require('../tools/fetch-news');
 const { buildArticle, validateSpec, CATEGORIES } = require('../engine/article');
 
@@ -344,6 +345,63 @@ describe('buildDrafts 去重与限量', () => {
     expect(drafts).toHaveLength(3);
   });
 
+  test('多源时按源轮转，不让第一个源吃满 limit', () => {
+    const fetched = [
+      { source: { ...SOURCE, name: 'A' }, items: [
+        { title: 'A1', link: 'a1', content: '<p>x</p>' },
+        { title: 'A2', link: 'a2', content: '<p>x</p>' },
+        { title: 'A3', link: 'a3', content: '<p>x</p>' }
+      ] },
+      { source: { ...SOURCE, name: 'B' }, items: [
+        { title: 'B1', link: 'b1', content: '<p>x</p>' },
+        { title: 'B2', link: 'b2', content: '<p>x</p>' }
+      ] },
+      { source: { ...SOURCE, name: 'C' }, items: [{ title: 'C1', link: 'c1', content: '<p>x</p>' }] }
+    ];
+    const { drafts } = buildDrafts(fetched, {
+      limit: 4, now: FIXED_NOW, seen: { urls: new Set(), titles: new Set() }
+    });
+    expect(drafts.map((d) => d.title)).toEqual(['A1', 'B1', 'C1', 'A2']);
+  });
+
+  test('轮转时仍然跨源去重', () => {
+    const fetched = [
+      { source: { ...SOURCE, name: 'A' }, items: [{ title: '同一条', link: 'u1', content: '<p>x</p>' }] },
+      { source: { ...SOURCE, name: 'B' }, items: [{ title: '同一条', link: 'u2', content: '<p>x</p>' }, { title: 'B2', link: 'u3', content: '<p>x</p>' }] }
+    ];
+    const { drafts, skipped } = buildDrafts(fetched, {
+      limit: 5, now: FIXED_NOW, seen: { urls: new Set(), titles: new Set() }
+    });
+    expect(drafts.map((d) => d.title)).toEqual(['同一条', 'B2']);
+    expect(skipped.map((x) => x.reason)).toEqual(['dup-title']);
+  });
+
+  test('烈酒/啤酒题材默认过滤（VinePair 会混进威士忌新闻）', () => {
+    const fetched = [{ source: SOURCE, items: [
+      { title: 'Four Roses Has Old Whiskey and a New Owner', link: 'u1', content: '<p>x</p>' },
+      { title: 'A Wine-Filled Holiday Season', link: 'u2', content: '<p>x</p>' }
+    ] }];
+    const { drafts, skipped } = buildDrafts(fetched, {
+      limit: 5, now: FIXED_NOW, seen: { urls: new Set(), titles: new Set() }
+    });
+    expect(drafts.map((d) => d.title)).toEqual(['A Wine-Filled Holiday Season']);
+    expect(skipped[0].reason).toBe('off-topic');
+  });
+
+  test('--allow-off-topic 时不过滤', () => {
+    const fetched = [{ source: SOURCE, items: [{ title: 'Best whiskey under $50', link: 'u1', content: '<p>x</p>' }] }];
+    const { drafts } = buildDrafts(fetched, {
+      limit: 5, now: FIXED_NOW, allowOffTopic: true, seen: { urls: new Set(), titles: new Set() }
+    });
+    expect(drafts).toHaveLength(1);
+  });
+
+  test('单源超时可由 source.timeout 覆盖', () => {
+    const opts = parseArgs([]);
+    expect(opts.allowOffTopic).toBe(false);
+    expect(parseArgs(['--allow-off-topic']).allowOffTopic).toBe(true);
+  });
+
   test('无标题条目被跳过', () => {
     const { drafts, skipped } = buildDrafts(
       makeFetched([{ title: '   ', link: 'u1' }]),
@@ -351,6 +409,25 @@ describe('buildDrafts 去重与限量', () => {
     );
     expect(drafts).toHaveLength(0);
     expect(skipped[0].reason).toBe('no-title');
+  });
+});
+
+describe('planPrune（素材归档）', () => {
+  const now = Date.UTC(2026, 10, 17);
+  const day = 86400000;
+
+  test('已用过的一律归档，不管多新', () => {
+    const plan = planPrune([{ name: 'a', mtimeMs: now - day }], { used: new Set(['a']), now });
+    expect(plan.used).toEqual(['a']);
+  });
+
+  test('没用过但超过 30 天的也归档', () => {
+    const plan = planPrune([
+      { name: 'new', mtimeMs: now - day },
+      { name: 'old', mtimeMs: now - 31 * day }
+    ], { used: new Set(), now });
+    expect(plan.stale).toEqual(['old']);
+    expect(plan.keep).toEqual(['new']);
   });
 });
 

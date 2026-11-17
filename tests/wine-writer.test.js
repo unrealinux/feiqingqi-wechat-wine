@@ -22,6 +22,7 @@ const {
   checkGrapes,
   groundTableRows,
   findUngroundedNumbers,
+  findUngroundedHeadNumbers,
   checkStructure,
   slugify,
   finalizeSpec,
@@ -356,6 +357,35 @@ describe('guardSpec 端到端', () => {
     expect(g.errors).toEqual([]);
     const spec = finalizeSpec(g.spec, { name: 'x', date: '2026-09-07' });
     expect(validateSpec(spec)).toEqual([]);
+  });
+
+  test('标题里的数字素材里找不到 -> error（标题是展示位，编造最容易骗过读者）', () => {
+    const g = guardSpec(longSpec({ title: '关于赤霞珠的 2025 个真相' }), { material: '素材里只有文字，没有任何数字' });
+    expect(g.errors.join()).toMatch(/标题\/摘要含素材未出现的数字: 2025/);
+  });
+
+  test('标题里的数字能在素材里找到 -> 不报', () => {
+    const g = guardSpec(longSpec({ title: '2024 年采收季的三个意外' }), { material: '报告提到 2024 年的采收情况' });
+    expect(g.errors.join()).not.toMatch(/未出现的数字/);
+  });
+
+  test('一位/两位数的小整数不追究（「3 个要点」这类量词不该拦）', () => {
+    expect(findUngroundedHeadNumbers({ title: '3 个要点', digest: '' }, '没有数字')).toEqual([]);
+    expect(findUngroundedHeadNumbers({ title: '喝了 12 瓶', digest: '' }, '没有数字')).toEqual([]);
+    expect(findUngroundedHeadNumbers({ title: '2025 年的收成', digest: '' }, '没有数字')).toEqual(['2025']);
+  });
+
+  test('摘要里的百分比同样要溯源', () => {
+    const g = guardSpec(longSpec({ digest: '销量增长了 0.77% 的冷知识' }), { material: '素材没有这个百分比' });
+    expect(g.errors.join()).toMatch(/0.77%/);
+  });
+
+  test('正文里的未溯源数字仍只告警（换算/区间容易误伤）', () => {
+    const spec = longSpec();
+    spec.content.push({ type: 'p', text: '产区平均产量下降了 37% 左右。' });
+    const g = guardSpec(spec, { material: '素材没有这个百分比' });
+    expect(g.errors).toEqual([]);
+    expect(g.warnings.join()).toMatch(/正文含素材未出现的数字/);
   });
 
   test('不就地修改传入对象（调用方可能还要用原稿）', () => {

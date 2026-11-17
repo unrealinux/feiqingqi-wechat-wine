@@ -74,6 +74,17 @@ const STATE_PATH = path.join(ROOT, 'logs', 'generate-state.json');
 
 const MAX_ATTEMPTS = 3;
 
+/** 把用过的素材移到 _incoming/_used/，避免 _incoming 只进不出 */
+function archiveMaterials(files, dir = INCOMING_DIR) {
+  const target = path.join(dir, '_used');
+  try { fs.mkdirSync(target, { recursive: true }); } catch (err) { return 0; }
+  let moved = 0;
+  for (const f of files) {
+    try { fs.renameSync(f, path.join(target, path.basename(f))); moved += 1; } catch (err) { /* 单个失败不影响出稿 */ }
+  }
+  return moved;
+}
+
 /** 读取生成状态（哪些素材已用过、生成了哪些稿） */
 function loadState(statePath = STATE_PATH) {
   try {
@@ -440,6 +451,9 @@ async function main() {
   };
   saveState(state);
 
+  const archived = archiveMaterials(picked);
+  if (archived) {say(`🧹 已归档 ${archived} 条素材 -> articles/_incoming/_used/`);}
+
   if (cli.review) {
     say('👀 已写入 articles/_review/（不进 --all 扫描）。人工过目满意后 mv 到 articles/ 顶层即可进 09:00 队列');
     result.status = 'review';
@@ -497,6 +511,7 @@ module.exports = {
   pickMaterials,
   recentTitles,
   pickCategory,
+  archiveMaterials,
   buildName,
   generateSpec,
   parseCliArgs,

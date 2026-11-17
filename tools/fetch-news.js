@@ -22,6 +22,8 @@
  *   node tools/fetch-news.js --source Decanter   # 只抓名称含 Decanter 的源
  *   node tools/fetch-news.js --limit 10          # 最多写 10 条
  *   node tools/fetch-news.js --dry-run           # 只打印，不写文件
+ *   node tools/fetch-news.js --allow-off-topic   # 不过滤烈酒/啤酒题材（默认过滤）
+ *   node tools/fetch-news.js --prune             # 归档已用过 / 超 30 天的素材（不抓取）
  *   node tools/fetch-news.js --json              # 机器可读输出
  *
  * 草稿目录 articles/_incoming/ 是子目录，`engine/cli.js --all` 不会扫描，
@@ -42,6 +44,12 @@ const ROOT = path.resolve(__dirname, '..');
 const ARTICLES_DIR = path.join(ROOT, 'articles');
 const DEFAULT_OUT = path.join(ARTICLES_DIR, '_incoming');
 const DEFAULT_LIMIT = 5;
+
+/**
+ * 烈酒 / 啤酒 / 鸡尾酒题材：这些源里混着非葡萄酒内容（VinePair 尤其多），
+ * 进了草稿就会被写成跑题稿。默认过滤，需要时加 --allow-off-topic。
+ */
+const OFF_TOPIC = /(whiskey|whisky|威士忌|bourbon|波本|scotch|beer|啤酒|sake|清酒|gin|金酒|vodka|伏特加|rum|朗姆|tequila|龙舌兰|mezcal|鸡尾酒|cocktail|negroni|martini|aperol|spritz|mojito|margarita|hard seltzer)/i;
 const MAX_DIGEST = 120;
 const UA = 'Mozilla/5.0 (compatible; wine-article-fetcher/1.0)';
 
@@ -325,10 +333,28 @@ function describeFetchError(err, source = {}) {
   return `${msg}${at}`;
 }
 
+const USED_DIR = path.join(DEFAULT_OUT, '_used');
+const PRUNE_MAX_AGE_DAYS = 30;
+
+/**
+ * 决定哪些素材该归档（纯函数，便于测试）。
+ *   used  —— generate-state 里登记过「已用过」的（无论多新）
+ *   stale —— 没用过但已经太旧（新闻类素材一周就过期，30 天纯粹是上限）
+ * @param {Array<{name: string, mtimeMs: number}>} entries
+ */
+function planPrune(entries, { used = new Set(), now = Date.now(), maxAgeDays = PRUNE_MAX_AGE_DAYS } = {}) {
+  const result = { used: [], stale: [], keep: [] };
+  const maxAgeMs = maxAgeDays * 86400000;
+  for (const e of entries) {
+    if (used.has(e.name)) {result.used.push(e.name);} else if (now - e.mtimeMs > maxAgeMs) {result.stale.push(e.name);} else {result.keep.push(e.name);}
+  }
+  return result;
+}
+
 /** 抓取单个信息源并解析 RSS（含容错） */
 async function fetchSource(source, deps = {}) {
   const axios = deps.axios || require('axios');
-  const timeout = deps.timeout || 15000;
+  const timeout = deps.timeout || source.timeout || 15000;
   const Parser = deps.Parser || require('rss-parser');
   const parser = deps.parser || new Parser({ timeout });
 
@@ -406,30 +432,45 @@ function buildDrafts(fetched, options = {}) {
   const limit = options.limit || DEFAULT_LIMIT;
   const drafts = [];
   const skipped = [];
+  const cursors = fetched.map(() => 0);
 
-  for (const entry of fetched) {
-    for (const item of entry.items) {
-      const title = cleanText(item.title);
-      const url = item.link || item.guid || '';
+  // 按源轮转取稿。不轮转的话，排在第一的源（Decanter）会一口气吃满 limit，
+  // 后面 6 个源永远进不了稿 —— 选题口味被单一家媒体垄断。
+  let progressed = true;
+  while (drafts.length < limit && progressed) {
+    progressed = false;
+    for (let i = 0; i < fetched.length && drafts.length < limit; i += 1) {
+      const entry = fetched[i];
+      while (cursors[i] < entry.items.length) {
+        const item = entry.items[cursors[i]];
+        cursors[i] += 1;
+        progressed = true;
 
-      if (!title) {
-        skipped.push({ source: entry.source.name, title: '', reason: 'no-title' });
-        continue;
+        const title = cleanText(item.title);
+        const url = item.link || item.guid || '';
+
+        if (!title) {
+          skipped.push({ source: entry.source.name, title: '', reason: 'no-title' });
+          continue;
+        }
+        if (!options.allowOffTopic && OFF_TOPIC.test(title)) {
+          skipped.push({ source: entry.source.name, title, reason: 'off-topic' });
+          continue;
+        }
+        if (url && urls.has(url)) {
+          skipped.push({ source: entry.source.name, title, reason: 'dup-url' });
+          continue;
+        }
+        if (titles.has(title)) {
+          skipped.push({ source: entry.source.name, title, reason: 'dup-title' });
+          continue;
+        }
+
+        drafts.push(buildDraft(item, entry.source, options));
+        if (url) {urls.add(url);}
+        titles.add(title);
+        break;   // 本轮该源只取 1 条，下一轮再来
       }
-      if (url && urls.has(url)) {
-        skipped.push({ source: entry.source.name, title, reason: 'dup-url' });
-        continue;
-      }
-      if (titles.has(title)) {
-        skipped.push({ source: entry.source.name, title, reason: 'dup-title' });
-        continue;
-      }
-
-      drafts.push(buildDraft(item, entry.source, options));
-      if (url) {urls.add(url);}
-      titles.add(title);
-
-      if (drafts.length >= limit) {return { drafts, skipped };}
     }
   }
   return { drafts, skipped };
@@ -448,7 +489,7 @@ function writeDrafts(drafts, outDir = DEFAULT_OUT) {
 }
 
 function parseArgs(argv) {
-  const opts = { source: '', limit: DEFAULT_LIMIT, out: DEFAULT_OUT, dryRun: false, json: false, help: false };
+  const opts = { source: '', limit: DEFAULT_LIMIT, out: DEFAULT_OUT, dryRun: false, json: false, help: false, allowOffTopic: false, prune: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     switch (arg) {
@@ -456,6 +497,8 @@ function parseArgs(argv) {
     case '--limit': opts.limit = Math.max(1, Number(argv[++i]) || DEFAULT_LIMIT); break;
     case '--out': opts.out = path.resolve(ROOT, argv[++i] || DEFAULT_OUT); break;
     case '--dry-run': opts.dryRun = true; break;
+    case '--allow-off-topic': opts.allowOffTopic = true; break;
+    case '--prune': opts.prune = true; break;
     case '--json': opts.json = true; break;
     case '-h':
     case '--help': opts.help = true; break;
@@ -476,6 +519,46 @@ function log(opts, ...args) {
   if (!opts.json) {console.log(...args);}
 }
 
+const GENERATE_STATE = path.join(ROOT, 'logs', 'generate-state.json');
+
+function loadGenerateState() {
+  try {return JSON.parse(fs.readFileSync(GENERATE_STATE, 'utf8')) || {};} catch (err) {return {};}
+}
+
+/**
+ * 归档已用过 / 过期的素材（不删除，移到 _incoming/_used/）。
+ * 不清理的话每天净增 4 条，_incoming 会变成垃圾场。
+ */
+function pruneMaterials(opts = {}) {
+  const dir = opts.out || DEFAULT_OUT;
+  const target = path.join(dir, '_used');
+  const counts = { used: 0, stale: 0, moved: 0, keep: 0 };
+  if (!fs.existsSync(dir)) {return counts;}
+
+  const entries = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => ({ name: path.basename(f, '.json'), file: f, mtimeMs: fs.statSync(path.join(dir, f)).mtimeMs }));
+
+  const used = new Set(Object.keys((loadGenerateState().materials) || {}));
+  const plan = planPrune(entries, { used, maxAgeDays: opts.maxAgeDays || PRUNE_MAX_AGE_DAYS });
+
+  fs.mkdirSync(target, { recursive: true });
+  const doomed = new Set([...plan.used, ...plan.stale]);
+  for (const e of entries) {
+    if (!doomed.has(e.name)) {continue;}
+    try {
+      fs.renameSync(path.join(dir, e.file), path.join(target, e.file));
+      counts.moved += 1;
+    } catch (err) { /* 单个文件失败不阻断其余归档 */ }
+  }
+
+  counts.used = plan.used.length;
+  counts.stale = plan.stale.length;
+  counts.keep = plan.keep.length;
+  return counts;
+}
+
 async function main() {
   let opts;
   try {
@@ -487,6 +570,13 @@ async function main() {
   }
 
   if (opts.help) {usage(); process.exit(0);}
+
+  if (opts.prune) {
+    const counts = pruneMaterials(opts);
+    log(opts, `🧹 归档 ${counts.moved} 条（已用过 ${counts.used} ｜ 超 30 天 ${counts.stale}），保留 ${counts.keep} 条`);
+    log(opts, `   归档目录：${path.relative(ROOT, USED_DIR)}`);
+    process.exit(0);
+  }
 
   const sources = selectSources(opts.source);
   if (sources.length === 0) {
@@ -591,5 +681,7 @@ module.exports = {
   collectSeen,
   buildDrafts,
   writeDrafts,
-  parseArgs
+  parseArgs,
+  planPrune,
+  pruneMaterials
 };
