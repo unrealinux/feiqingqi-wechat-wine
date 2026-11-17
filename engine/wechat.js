@@ -22,6 +22,7 @@ const API = {
   addDraft: 'https://api.weixin.qq.com/cgi-bin/draft/add',
   updateDraft: 'https://api.weixin.qq.com/cgi-bin/draft/update',
   getDraftCount: 'https://api.weixin.qq.com/cgi-bin/draft/count',
+  batchGetDrafts: 'https://api.weixin.qq.com/cgi-bin/draft/batchget',
   getArticleSummary: 'https://api.weixin.qq.com/datacube/getarticlesummary',
 };
 
@@ -277,6 +278,42 @@ class WeChatClient {
       }
       return res.data;
     });
+  }
+
+  /**
+   * 分页读取草稿列表（不取正文，省流量）。
+   * @param {{offset?: number, count?: number}} [params]
+   * @returns {Promise<{total: number, items: Array}>}
+   */
+  listDrafts({ offset = 0, count = 20 } = {}) {
+    return this.withToken(async (token) => {
+      const res = await axios.post(
+        `${this.endpoints.batchGetDrafts}?access_token=${token}`,
+        { offset, count, no_content: 1 },
+        { timeout: this.timeout }
+      );
+      if (res.data.errcode) {
+        throw new WeChatError(describeApiError(res.data, '读取草稿列表'), res.data);
+      }
+      return { total: res.data.total_count || 0, items: res.data.item || [] };
+    });
+  }
+
+  /**
+   * 草稿 media_id 是否还在草稿箱。
+   * 在后台「发表」过的草稿会从草稿箱消失，--update-draft 对它会报 40007。
+   * 最多翻 10 页（200 篇），足够覆盖日常存量。
+   */
+  async draftExists(mediaId) {
+    if (!mediaId) {return false;}
+    let offset = 0;
+    for (let page = 0; page < 10; page += 1) {
+      const { total, items } = await this.listDrafts({ offset, count: 20 });
+      if (items.some((i) => i.media_id === mediaId)) {return true;}
+      offset += items.length;
+      if (!items.length || offset >= total) {return false;}
+    }
+    return false;
   }
 
   /**

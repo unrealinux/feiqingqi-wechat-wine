@@ -312,6 +312,18 @@ async function processOne(file, opts) {
       );
     }
 
+    // 在后台「发表」过的草稿会从草稿箱消失，updateDraft 对它只会报 40007。
+    // 先查一次，把「草稿已不在」翻译成可理解的错误，而不是一个错误码。
+    if (opts.updateDraft) {
+      const alive = await client.draftExists(opts.updateDraft);
+      if (!alive) {
+        throw new Error(
+          `草稿 ${opts.updateDraft} 不在草稿箱（可能已在后台发表或删除）。\n` +
+          '  更新已发表的稿件请到后台操作；要重新生成一篇用 --publish（会新建草稿）。'
+        );
+      }
+    }
+
     const material = await client.uploadThumb(coverBuffer, article.coverImage.replace(/\.png$/i, '.png'));
     log(opts, `   ⬆️  封面素材 media_id=${material.media_id}`);
 

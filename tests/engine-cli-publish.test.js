@@ -13,6 +13,7 @@ jest.mock('../engine/wechat', () => {
     getAccessToken: jest.fn(),
     uploadThumb: jest.fn(),
     uploadContentImage: jest.fn(),
+    draftExists: jest.fn(),
     addDraft: jest.fn(),
     updateDraft: jest.fn()
   };
@@ -44,6 +45,7 @@ beforeEach(() => {
   client.getAccessToken.mockResolvedValue('TOKEN');
   client.uploadThumb.mockResolvedValue({ media_id: 'THUMB_ID' });
   client.uploadContentImage.mockResolvedValue('https://mmbiz.qpic.cn/body.png');
+  client.draftExists.mockResolvedValue(true);
   client.addDraft.mockResolvedValue({ media_id: 'DRAFT_ID' });
   client.updateDraft.mockResolvedValue({});
 });
@@ -103,6 +105,15 @@ describe('cli: --publish 与发布状态登记', () => {
     expect(entry.publishedAt).toBe('2026-01-01T00:00:00.000Z');
     expect(entry.mediaId).toBe('OLD_ID');
     expect(typeof entry.updatedAt).toBe('string');
+  });
+
+  test('--update-draft 前先确认草稿还在草稿箱；已被发表则给出人话错误', async () => {
+    client.draftExists.mockResolvedValue(false);
+
+    await expect(processOne(ARTICLE, options({ updateDraft: 'GONE' })))
+      .rejects.toThrow('不在草稿箱');
+    expect(client.updateDraft).not.toHaveBeenCalled();
+    expect(client.uploadThumb).not.toHaveBeenCalled();
   });
 
   test('状态写不进去时只告警，不能把已成功的发布判为失败', async () => {
