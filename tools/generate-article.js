@@ -16,7 +16,7 @@
  * 与已有环节的关系：
  *   tools/fetch-news.js        素材入库（articles/_incoming/，人工可编辑）
  *   tools/generate-article.js  本工具：素材 -> 模型 -> articles/<name>.json（只写文件）
- *   tools/publish-pending.js   建草稿（幂等，每天 09:00 兜底）
+ *   tools/publish-pending.js   建草稿（幂等，每天 11:00 兜底）
  *
  * 红线：
  *   1. 只建草稿，绝不群发（沿用 processOne 的既有行为）。
@@ -30,7 +30,7 @@
  *   node tools/generate-article.js                      # 用最新未用素材生成一篇
  *   node tools/generate-article.js --dry-run            # 只打印，不写文件
  *   node tools/generate-article.js --review             # 写到 articles/_review/ 供人工过目
- *   node tools/generate-article.js --publish            # 生成后立即建草稿（不进 09:00 队列）
+ *   node tools/generate-article.js --publish            # 生成后立即建草稿（不进 11:00 队列）
  *   node tools/generate-article.js --fetch              # 先抓最新素材再写
  *   node tools/generate-article.js --material articles/_incoming/x.json [--material ...]
  *   node tools/generate-article.js --category wine-food --provider zhipu --limit 4
@@ -469,7 +469,7 @@ async function main() {
   if (archived) {say(`🧹 已归档 ${archived} 条素材 -> articles/_incoming/_used/`);}
 
   if (cli.review) {
-    say('👀 已写入 articles/_review/（不进 --all 扫描）。人工过目满意后 mv 到 articles/ 顶层即可进 09:00 队列');
+    say('👀 已写入 articles/_review/（不进 --all 扫描）。满意就 mv 到 articles/ 顶层，11:00 的任务会建草稿');
     result.status = 'review';
     if (cli.json) {console.log(JSON.stringify(result, null, 2));}
     return 0;

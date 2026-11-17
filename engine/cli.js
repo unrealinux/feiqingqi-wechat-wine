@@ -37,7 +37,7 @@
  * 发布状态登记
  * ------------
  *   发布/更新成功后，默认把「这篇文章已有草稿」写进 logs/publish-state.json
- *   （engine/publish-state.js）。不写的话，tools/publish-pending.js 每天 09:00
+ *   （engine/publish-state.js）。不写的话，tools/publish-pending.js 每天 11:00
  *   仍会把它当成新文章，再建一个重复草稿。要临时关闭用 --no-mark-published。
  */
 

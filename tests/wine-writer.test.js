@@ -110,6 +110,12 @@ describe('素材格式', () => {
     expect(p).toContain('教材式标题');
   });
 
+  test('主题限定在葡萄酒：素材以烈酒为主时不许写烈酒推荐', () => {
+    const p = buildUserPrompt({ materials: [] });
+    expect(p).toContain('主题必须是葡萄酒');
+    expect(p).toContain('不要写烈酒推荐');
+  });
+
   test('结尾要求一句引导（关注 / 在看 / 留言）', () => {
     const p = buildUserPrompt({ materials: [] });
     expect(p).toContain('一句引导');
