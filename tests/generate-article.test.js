@@ -170,6 +170,30 @@ describe('分类轮转', () => {
     expect(pickCategory({ dir: tmpDir })).toBe('wine-myth');
   });
 
+  test('wine-health 在素材不支持时退回其它分类（避免从行业新闻硬凑健康结论）', () => {
+    write('a', 'wine-knowledge', '20261101');
+    const cats = ['wine-knowledge', 'wine-health'];
+    expect(pickCategory({ dir: tmpDir, categories: cats, materialCategories: ['wine-knowledge'] }))
+      .toBe('wine-knowledge');
+    expect(pickCategory({ dir: tmpDir, categories: cats, materialCategories: ['wine-health'] }))
+      .toBe('wine-health');
+  });
+
+  test('素材一个白名单分类都不沾时返回空，交给模型自选', () => {
+    write('a', 'wine-knowledge', '20261101');
+    expect(pickCategory({ dir: tmpDir, categories: ['wine-knowledge', 'wine-health'], materialCategories: ['wine-food'] }))
+      .toBe('');
+  });
+
+  test('其它分类不受素材限制（跨题材也能写）', () => {
+    write('a', 'wine-myth', '20261101');
+    write('b', 'wine-myth', '20261102');
+    write('c', 'wine-food', '20261103');
+    const without = pickCategory({ dir: tmpDir });
+    const withMats = pickCategory({ dir: tmpDir, materialCategories: ['market-trends'] });
+    expect(withMats).toBe(without);
+  });
+
   test('只在最近 window 篇里统计：窗口外的高频分类不影响结果', () => {
     write('old1', 'wine-myth', '20250101');
     write('old2', 'wine-myth', '20250102');

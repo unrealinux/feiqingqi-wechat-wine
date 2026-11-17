@@ -165,7 +165,7 @@ const CATEGORY_WINDOW = 20;
  * 选一个最近写得最少的分类。
  * 模型自选分类总是偏向知识/趋势，不干预的话 wine-knowledge 会一路垄断。
  */
-function pickCategory({ dir = ARTICLES_DIR, window = CATEGORY_WINDOW, categories = ALLOWED_CATEGORIES } = {}) {
+function pickCategory({ dir = ARTICLES_DIR, window = CATEGORY_WINDOW, categories = ALLOWED_CATEGORIES, materialCategories = [] } = {}) {
   const counts = Object.fromEntries(categories.map((c) => [c, 0]));
   const seen = [];
   try {
@@ -182,7 +182,16 @@ function pickCategory({ dir = ARTICLES_DIR, window = CATEGORY_WINDOW, categories
     if (counts[s.category] !== undefined) {counts[s.category] += 1;}
   });
 
-  return categories.reduce((best, c) => (counts[c] < counts[best] ? c : best), categories[0]);
+  const ranked = categories.slice().sort((a, b) => counts[a] - counts[b]);
+  const pick = ranked[0];
+
+  // wine-health 是唯一「素材不支持就别写」的分类：从拍卖行情里硬凑健康结论，
+  // 轻则空话，重则变成医疗宣称。其余分类跨题材都能写，不拦。
+  const present = new Set((materialCategories || []).filter(Boolean));
+  if (pick === 'wine-health' && present.size && !present.has('wine-health')) {
+    return ranked.find((c) => present.has(c)) || '';
+  }
+  return pick;
 }
 
 /** 文章 name：ASCII，避免中文文件名在 cmd/VBS 链路上出问题 */
@@ -377,8 +386,13 @@ async function main() {
   say(`📚 使用素材 ${materials.length} 条：${picked.map((f) => path.basename(f)).join(', ')}`);
 
   let generated;
-  const category = cli.category || pickCategory();
-  if (!cli.category) {say(`🧭 分类轮转：${category}（最近 ${CATEGORY_WINDOW} 篇里最少）`);}
+  const materialCategories = [...new Set(materials.map((m) => m.category).filter(Boolean))];
+  const category = cli.category || pickCategory({ materialCategories });
+  if (!cli.category) {
+    say(category
+      ? `🧭 分类轮转：${category}（最近 ${CATEGORY_WINDOW} 篇里最少）`
+      : '🧭 分类轮转：素材不支持轮转到的分类，交给模型自选');
+  }
   try {
     generated = await generateSpec({
       materials,
