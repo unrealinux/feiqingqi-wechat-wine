@@ -206,7 +206,7 @@ function buildSystemPrompt() {
  * @param {Date}   [opts.now]
  * @param {string[]} [opts.avoidTitles] 已发过的标题（避免重复选题）
  */
-function buildUserPrompt({ materials = [], category = '', now = new Date(), avoidTitles = [] } = {}) {
+function buildUserPrompt({ materials = [], category = '', now = new Date(), avoidTitles = [], column = null } = {}) {
   const today = todayString(now);
   const avoid = avoidTitles.length
     ? `\n\n【已发布过的标题，禁止重复选题】\n${avoidTitles.slice(0, 150).map((t) => `- ${t}`).join('\n')}`
@@ -226,7 +226,11 @@ JSON 结构（字段名与类型必须完全一致）：
 content 只能使用下面这些块类型（type 字段写英文原名）：
   ${BLOCK_GUIDE}
 
-写作要求：
+${
+  column
+    ? `【今日栏目】${column.name}（${column.structure}）：${column.hint}\n只要素材能支撑，就按这个栏目写；撑不住就换最贴合素材的写法，不要硬凑。\n\n`
+    : ''
+}写作要求：
 1. 读者是「想买酒、想配菜、怕被坑」的普通人，不是行业从业者。
    从素材里提炼的必须是一个**读者能直接用的结论**（怎么选、怎么配、怎么存、值不值、什么时候喝），
    而不是产区科普或行业观察；素材是行业新闻时，找一个与消费者有关的切面来写。

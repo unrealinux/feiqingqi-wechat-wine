@@ -120,6 +120,12 @@ describe('素材格式', () => {
     expect(p).toContain('至少包含一个 list 或 table');
   });
 
+  test('传入栏目时把栏目要求写进提示词', () => {
+    const p = buildUserPrompt({ materials: [], column: { name: '周五避坑', structure: '避坑型', hint: '写一个真实会踩的坑' } });
+    expect(p).toContain('【今日栏目】周五避坑（避坑型）');
+    expect(p).toContain('写一个真实会踩的坑');
+  });
+
   test('主题限定在葡萄酒：素材以烈酒为主时不许写烈酒推荐', () => {
     const p = buildUserPrompt({ materials: [] });
     expect(p).toContain('主题必须是葡萄酒');

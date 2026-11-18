@@ -216,13 +216,14 @@ async function generateSpec({
   category = '',
   avoidTitles = [],
   provider = '',
+  column = null,
   now = new Date(),
   deps = {},
   log = () => {},
 }) {
   const callChat = deps.chat || chat;
   const materialText = formatMaterials(materials);
-  const userPrompt = buildUserPrompt({ materials, category, now, avoidTitles });
+  const userPrompt = buildUserPrompt({ materials, category, now, avoidTitles, column });
   const messages = [
     { role: 'system', content: buildSystemPrompt() },
     { role: 'user', content: userPrompt },
@@ -281,6 +282,24 @@ async function generateSpec({
   const err = new Error(`连续 ${MAX_ATTEMPTS} 次生成均不合格，最后一次原因：${lastErr}`);
   err.rawText = lastRaw;
   throw err;
+}
+
+/**
+ * 固定栏目：读者要知道周几来看什么，才可能形成回访。
+ * 栏目决定「写法」（结构），不决定题材——题材由当期素材决定。
+ */
+const COLUMNS = [
+  { day: 1, name: '周一清单', structure: '清单型', hint: '给一份能照着买的清单：价位分档、场合对应，越具体越好' },
+  { day: 3, name: '周三价位', structure: '清单型', hint: '围绕预算说话：一百、三百、八百各买什么，差价到底差在哪' },
+  { day: 5, name: '周五避坑', structure: '避坑型', hint: '写一个真实会踩的坑：怎么识别、怎么补救、下次怎么避开' },
+  { day: 6, name: '周末场景', structure: '场景型', hint: '具体到一顿饭：几个人、什么菜、开几瓶、什么温度' },
+];
+const DEFAULT_COLUMN = { day: 0, name: '产区对比', structure: '对比型', hint: '两个产区或两种做法摆在一起，给出一个反常识结论' };
+
+/** 按星期挑栏目（没有对应栏目时用对比型兜底） */
+function pickColumn({ now = new Date(), calendar = COLUMNS } = {}) {
+  const day = now.getDay();
+  return calendar.find((c) => c.day === day) || DEFAULT_COLUMN;
 }
 
 function parseCliArgs(argv) {
@@ -395,6 +414,8 @@ async function main() {
   let generated;
   const materialCategories = [...new Set(materials.map((m) => m.category).filter(Boolean))];
   const category = cli.category || pickCategory({ materialCategories });
+  const column = pickColumn();
+  say(`📅 今日栏目：${column.name}（${column.structure}）`);
   if (!cli.category) {
     say(category
       ? `🧭 分类轮转：${category}（最近 ${CATEGORY_WINDOW} 篇里最少）`
@@ -404,6 +425,7 @@ async function main() {
     generated = await generateSpec({
       materials,
       category,
+      column,
       avoidTitles: recentTitles({ state }),
       provider: cli.provider,
       log: say,
@@ -532,6 +554,7 @@ module.exports = {
   pickMaterials,
   recentTitles,
   pickCategory,
+  pickColumn,
   scoreTitle,
   archiveMaterials,
   buildName,
