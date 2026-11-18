@@ -111,6 +111,44 @@ function checkGrapes(spec, materialText) {
   return { errors, warnings };
 }
 
+/**
+ * 标题评分：同一批候选里挑最有「点开理由」的那个。
+ * 规则刻意保守——数字/疑问/反差各有加分，教材式标题直接扣分。
+ */
+function scoreTitle(title) {
+  const t = String(title || '').trim();
+  const len = [...t].length;
+  let score = 0;
+  if (len >= 12 && len <= 22) {score += 2;} else if (len > 22) {score -= 2;} else {score -= 1;}
+  if (/\d/.test(t)) {score += 2;}
+  if (/[？?]/.test(t)) {score += 2;}
+  if (/翻车|坑|不值|真相|其实|别再|错了|没想到|后悔|真香/.test(t)) {score += 3;}
+  if (/月薪|新手|打工人|送礼|约会|聚餐|家宴|预算|感恩|圣诞|春节|中秋|新年|周末|夏天|冬天/.test(t)) {score += 2;}
+  // 「酒圈 / 行业」这类词把读者推远，往行业视角跑的标题降权
+  if (/酒圈|行业|业内|从业者/.test(t)) {score -= 2;}
+  if (/^[^，。！？：:]{2,7}[：:]/.test(t)) {score -= 3;}
+  if ((t.match(/！/g) || []).length >= 2) {score -= 2;}
+  return score;
+}
+
+/**
+ * 从 titleCandidates 里挑得分最高的当 title（同分取靠前的）。
+ * 模型只给单个 title 时原样保留，兼容旧输出。
+ */
+function pickTitle(spec) {
+  const list = Array.isArray(spec && spec.titleCandidates)
+    ? spec.titleCandidates.map((t) => String(t || '').trim()).filter(Boolean)
+    : [];
+  if (!list.length) {return { title: spec && spec.title, candidates: [] };}
+
+  const scored = list.map((title, i) => ({ title, score: scoreTitle(title), i }));
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
+  const best = scored[0].title;
+  spec.title = best;
+  delete spec.titleCandidates;
+  return { title: best, candidates: list, scores: scored };
+}
+
 /** 分类白名单（来自 engine/article.js，新增类别请先去那边登记） */
 const ALLOWED_CATEGORIES = CATEGORIES;
 
@@ -178,7 +216,7 @@ function buildUserPrompt({ materials = [], category = '', now = new Date(), avoi
 
 JSON 结构（字段名与类型必须完全一致）：
 {
-  "title": "文章标题，12~22 个中文字符。用「具体场景 / 利益点 + 反差或疑问」给人一个点开的理由；反差必须落在同一件事上（如「贵的不一定更好喝」），不要把两条不相干的素材硬拼成前后半句；不要写成「品种名或产区名 + 冒号」的教材式标题（如「佳丽酿：被遗忘的品种」），不要「盘点/速递/日报」，不要 emoji 堆砌。标题里的数字必须来自素材",
+  "titleCandidates": ["候选标题 1", "候选标题 2", "候选标题 3"],
   "digest": "摘要，不超过 100 字，会显示在公众号推送卡片上",
   "category": "${category || `从这些里选一个最贴切的：${ALLOWED_CATEGORIES.join(' / ')}`}",
   "tags": ["3~8 个中文标签"],
@@ -194,16 +232,23 @@ content 只能使用下面这些块类型（type 字段写英文原名）：
    而不是产区科普或行业观察；素材是行业新闻时，找一个与消费者有关的切面来写。
    如果几条素材彼此不相干，就只选跟主线最相关的那一条写透，其余不要往正文里塞；
    标题也只能描述主线那一件事，不得把第二个素材并列到标题里。
-2. 结构：title -> subtitle -> lead -> 3~6 个 h2（每个 h2 下 2~4 个 p，可用 list/tip/table 增强）-> end。
+2. 给 3 个**角度不同**的标题候选（12~22 字）：分别走「具体场景」「反差/避坑」「疑问」。
+   用「场景 / 利益点 + 反差或疑问」给人点开的理由；反差必须落在同一件事上，不要把两条不相干的素材硬拼；
+   不要写成「品种名或产区名 + 冒号」的教材式标题，不要「盘点/速递/日报」，不要 emoji 堆砌；标题里的数字必须来自素材。
+   系统会按规则从 3 个里挑 1 个，不需要你自己选。
+3. 结构：title -> subtitle -> lead -> 3~6 个 h2（每个 h2 下 2~4 个 p，可用 list/tip/table 增强）-> end。
+   lead 第一句直接说读者的事（出现「你」或明确的场景），**禁止**以「据…报道」「最近」「每年」开头，来源标注放到第二段。
+   从四种结构里选一个来写：清单型（照着买）、对比型（反常识结论）、避坑型（我踩过的坑）、测评型（具体结论），
+   并且**至少包含一个 list 或 table**——读者会截图保存，转发主要靠它。
    end 必须是「一句自然收尾」+「一句引导」（从「关注公众号」「点个在看」「留言说说」里选一个，口语化），不要写成「本文完」这种模板腔。
-3. 全文 **不少于 ${LENGTH.min} 字**（硬要求，不足会被打回重写）：3~6 个 h2，每个 h2 下至少 3 个 p，全文 content 数组不少于 20 个块。
-4. 内容要写实、写满：每段 80~180 字，讲成因、讲场景、讲怎么选怎么喝；每个小节至少给一条可执行的建议（买什么价位、配什么菜、放多久）。
-5. 主题必须是葡萄酒（含起泡酒、加强酒）。素材以烈酒、啤酒、鸡尾酒为主时，只取其中与葡萄酒相关的部分；实在没有就换一条素材，不要写烈酒推荐。
-6. **素材里没有出现的数字（年份、价格、评分、百分比、销量）一律不要写**；宁少勿编。
-7. 涉及产区/酒庄/葡萄品种的表述必须与素材一致；素材用的是英文原名时，中文译名后括注原名。
-8. 不要出现「本文」「以上」「作为AI」这类自称，不要在正文里写链接或 Markdown 语法（**加粗** 也不要）。
-9. 观点必须前后一致，不得自相矛盾；不确定的地方用「据……报道」限定。
-10. 专业但口语化，像一个懂酒的朋友在讲，而不是翻译腔。
+4. 全文 **不少于 ${LENGTH.min} 字**（硬要求，不足会被打回重写）：3~6 个 h2，每个 h2 下至少 3 个 p，全文 content 数组不少于 20 个块。
+5. 内容要写实、写满：每段 80~180 字，讲成因、讲场景、讲怎么选怎么喝；每个小节至少给一条可执行的建议（买什么价位、配什么菜、放多久）。
+6. 主题必须是葡萄酒（含起泡酒、加强酒）。素材以烈酒、啤酒、鸡尾酒为主时，只取其中与葡萄酒相关的部分；实在没有就换一条素材，不要写烈酒推荐。
+7. **素材里没有出现的数字（年份、价格、评分、百分比、销量）一律不要写**；宁少勿编。
+8. 涉及产区/酒庄/葡萄品种的表述必须与素材一致；素材用的是英文原名时，中文译名后括注原名。
+9. 不要出现「本文」「以上」「作为AI」这类自称，不要在正文里写链接或 Markdown 语法（**加粗** 也不要）。
+10. 观点必须前后一致，不得自相矛盾；不确定的地方用「据……报道」限定。
+11. 专业但口语化，像一个懂酒的朋友在讲，而不是翻译腔。
 
 今天的日期：${today.cn}（文章发布日期会用系统当天日期，正文里不要写具体日期）${avoid}
 
@@ -396,6 +441,13 @@ function checkStructure(spec) {
   const selfRef = shell.match(/本文|以上|作为AI|作为人工智能/);
   if (selfRef) {warnings.push(`标题/摘要出现自称「${selfRef[0]}」，建议改成人话`);}
   if (spec && (!Array.isArray(spec.tags) || spec.tags.length < 3)) {warnings.push('标签少于 3 个');}
+  const leadBlock = blocks.find((b) => b && b.type === 'lead');
+  if (leadBlock) {
+    const head = String(leadBlock.text || '').slice(0, 30);
+    if (!/你/.test(head) && /^(据|根据|最近|每年)/.test(head)) {
+      warnings.push('导语像媒体摘要：开头没有读者处境，建议改写成「你的场景 + 冲突」');
+    }
+  }
   const endBlock = blocks.filter((b) => b && b.type === 'end').pop();
   if (endBlock && !/关注|在看|留言|点赞|转发/.test(String(endBlock.text || ''))) {
     warnings.push('结尾缺引导（关注 / 在看 / 留言），白丢一次传播机会');
@@ -490,6 +542,8 @@ module.exports = {
   groundTableRows,
   findUngroundedNumbers,
   findUngroundedHeadNumbers,
+  scoreTitle,
+  pickTitle,
   checkStructure,
   slugify,
   finalizeSpec,

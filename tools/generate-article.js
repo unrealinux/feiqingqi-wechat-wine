@@ -62,6 +62,8 @@ const {
   formatMaterials,
   finalizeSpec,
   guardSpec,
+  pickTitle,
+  scoreTitle,
   slugify,
   todayString,
 } = require('../engine/wine-writer');
@@ -248,6 +250,11 @@ async function generateSpec({
       lastRaw = res.text;
 
       const raw = extractJson(res.text);
+      const pickedTitle = pickTitle(raw);
+      if (pickedTitle.candidates.length) {
+        const shown = pickedTitle.candidates.map((t) => `「${t}」`).join(' / ');
+        log(`   🏷  标题候选 ${shown} → 选中「${pickedTitle.title}」`);
+      }
       const guarded = guardSpec(raw, { material: materialText });
       guarded.warnings.forEach((w) => log(`   ⚠️  ${w}`));
 
@@ -525,6 +532,7 @@ module.exports = {
   pickMaterials,
   recentTitles,
   pickCategory,
+  scoreTitle,
   archiveMaterials,
   buildName,
   generateSpec,

@@ -24,6 +24,8 @@ const {
   findUngroundedNumbers,
   findUngroundedHeadNumbers,
   checkStructure,
+  scoreTitle,
+  pickTitle,
   slugify,
   finalizeSpec,
   guardSpec,
@@ -108,6 +110,14 @@ describe('素材格式', () => {
     const p = buildUserPrompt({ materials: [] });
     expect(p).toContain('点开的理由');
     expect(p).toContain('教材式标题');
+  });
+
+  test('要求 3 个标题候选、导语说读者的事、四种结构里选一个', () => {
+    const p = buildUserPrompt({ materials: [] });
+    expect(p).toContain('titleCandidates');
+    expect(p).toContain('lead 第一句直接说读者的事');
+    expect(p).toContain('清单型');
+    expect(p).toContain('至少包含一个 list 或 table');
   });
 
   test('主题限定在葡萄酒：素材以烈酒为主时不许写烈酒推荐', () => {
@@ -272,6 +282,51 @@ describe('数字溯源', () => {
 
   test('一位数/两位数的量词不告警（避免噪音淹没真问题）', () => {
     expect(findUngroundedNumbers({ content: [{ type: 'p', text: '醒 30 分钟，配 2 道菜' }] }, '')).toEqual([]);
+  });
+});
+
+describe('标题候选打分', () => {
+  test('数字 / 疑问 / 反差词加分，教材式标题扣分', () => {
+    expect(scoreTitle('老酒开瓶翻车？这 3 个坑很多人踩过')).toBeGreaterThan(scoreTitle('佳丽酿：被遗忘的品种正在回潮'));
+    expect(scoreTitle('100 块的酒和 1000 块的酒差在哪')).toBeGreaterThan(scoreTitle('葡萄酒的储存方法'));
+  });
+
+  test('同批候选里不选「酒圈」视角，优先读者场景', () => {
+    const candidates = [
+      '感恩节火鸡旁那瓶酒，选仙粉黛就对了',
+      '别被“果酱味”吓退：仙粉黛配大肉，真香',
+      '11月第三个周三，为什么酒圈都在开仙粉黛？',
+      '仙粉黛，为什么成了感恩节餐桌的固定选项？'
+    ];
+    const spec = { titleCandidates: candidates, content: [] };
+    const picked = pickTitle(spec).title;
+    expect(picked).not.toContain('酒圈');
+    expect(picked).toBe('仙粉黛，为什么成了感恩节餐桌的固定选项？');
+  });
+
+  test('pickTitle 选最高分，删除 titleCandidates，兼容单标题输出', () => {
+    const spec = { titleCandidates: ['佳丽酿：被遗忘的品种正在回潮', '开老酒翻车？3 个坑别踩'], content: [] };
+    const r = pickTitle(spec);
+    expect(r.title).toBe('开老酒翻车？3 个坑别踩');
+    expect(spec.title).toBe(r.title);
+    expect(spec.titleCandidates).toBeUndefined();
+
+    const legacy = { title: '只有标题', content: [] };
+    expect(pickTitle(legacy).title).toBe('只有标题');
+  });
+});
+
+describe('导语不能是媒体腔', () => {
+  test('以「据…报道」开头且前 30 字没有「你」→ 告警', () => {
+    const spec = longSpec();
+    spec.content = spec.content.map((b) => (b.type === 'lead' ? { type: 'lead', text: '据 Decanter 报道，今年采收提前了两周，行业普遍认为…' } : b));
+    expect(checkStructure(spec).warnings.join()).toMatch(/导语像媒体摘要/);
+  });
+
+  test('以读者处境开头 → 不告警', () => {
+    const spec = longSpec();
+    spec.content = spec.content.map((b) => (b.type === 'lead' ? { type: 'lead', text: '你去年买的那瓶酒，今年可能更贵了。' } : b));
+    expect(checkStructure(spec).warnings.join()).not.toMatch(/导语像媒体摘要/);
   });
 });
 
