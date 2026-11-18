@@ -41,7 +41,8 @@ node engine/cli.js --all --cover --publish
 node engine/cli.js articles/xxx.json --cover                 # 默认：有 Key 就用 AI
 node engine/cli.js articles/xxx.json --cover --no-cover-ai   # 强制矢量封面（离线可用）
 node engine/cli.js articles/xxx.json --cover-ai-provider glm # 指定提供商
-node engine/cli.js articles/xxx.json --cover-title           # 叠加标题（默认不叠）
+node engine/cli.js articles/xxx.json --cover-title           # 强制叠加标题
+node engine/cli.js articles/xxx.json --no-cover-title        # 强制不叠
 node engine/cli.js articles/xxx.json --cover-category        # 叠加分类标签（默认不显示）
 node engine/cli.js articles/xxx.json --update-draft <media_id>  # 更新已有草稿（换封面/正文）
 ```
@@ -126,7 +127,7 @@ logs/                  日志与监控状态（gitignore）
 | `npm run news:fetch -- --allow-off-topic` | 不过滤烈酒/啤酒题材（默认过滤） |
 | `npm run publish:pending -- --draft-check` | 核对状态表里的草稿是否还在草稿箱 |
 | `npm run publish:pending -- --baseline` | 把现有文章全部记为已处理（不发草稿，状态丢失后用） |
-| `npm run stats` | **阅读量复盘**（图文群发数据；未认证号用 `--from 导出.csv`） |
+| `npm run stats` | **阅读量复盘**（图文群发数据；未认证号用 `--from 导出.csv`，按标题特征分组） |
 | `npm test` | 运行全部测试 |
 | `npm run lint` | ESLint |
 
@@ -319,6 +320,30 @@ tools\win\setup-publish-task.cmd uninstall
 
 > 日志在 `logs/ip-watch.log`（合法 UTF-8，含时间戳、退出码与状态判定），
 > 超过 1MB 自动归档为 `.log.1`。
+
+### 爆款向的写作规则
+
+写稿提示词里已经内置了几条「提高点开与转发」的硬规则，不需要额外开关：
+
+- **3 个标题候选**：一次生成 3~4 个角度（场景 / 反差 / 疑问），按规则打分选最高的。
+  数字、疑问、反差词、场景词加分；「酒圈 / 行业」视角与「品种名：」教材式标题扣分。
+  落选候选会保留在 `logs/generate-state.json`，方便日后和阅读量对照。
+- **导语说读者的事**：第一句必须有「你」或明确场景，禁止「据…报道」「最近」「每年」开头，
+  来源标注放第二段；违反只告警，不拦稿。
+- **四种结构任选其一**：清单型 / 对比型 / 避坑型 / 测评型，且**至少一个 list 或 table**
+  ——读者截图保存的那一块，转发主要靠它。
+- **固定栏目**（按星期自动选，决定写法不决定题材）：
+
+| 星期 | 栏目 | 结构 |
+|---|---|---|
+| 一 | 周一清单 | 清单型：价位分档、场合对应 |
+| 三 | 周三价位 | 清单型：100 / 300 / 800 各买什么 |
+| 五 | 周五避坑 | 避坑型：怎么识别、怎么补救 |
+| 六 | 周末场景 | 场景型：几个人、什么菜、开几瓶 |
+| 其它 | 产区对比 | 对比型：反常识结论 |
+
+- **封面叠字自动判断**：疑问句、反差词、「3 个坑」这类清单数字才把标题烧进封面，
+  其余保持纯图片；`--cover-title` / `--no-cover-title` 可强制开关。
 
 ### 自动写稿（素材 -> 大模型 -> 文章）
 
