@@ -68,7 +68,7 @@ function parseArgs(argv) {
     cover: false,
     coverAi: undefined,
     coverAiProvider: '',
-    coverTitle: false,
+    coverTitle: undefined,
     sectionImages: false,
     coverCategory: false,
     html: false,
@@ -91,6 +91,7 @@ function parseArgs(argv) {
     case '--no-cover-ai': opts.coverAi = false; break;
     case '--cover-ai-provider': opts.coverAiProvider = argv[++i] || ''; break;
     case '--cover-title': opts.coverTitle = true; break;
+    case '--no-cover-title': opts.coverTitle = false; break;
     case '--section-images': opts.sectionImages = true; break;
     case '--cover-category': opts.coverCategory = true; break;
     case '--html': opts.html = true; break;
@@ -168,6 +169,27 @@ function buildPreviewHtml(article) {
  * 生成封面：优先调用图像大模型（写实图像），未配置 Key 或调用失败时回退矢量封面。
  * --cover-ai 强制启用；--no-cover-ai 强制关闭。
  */
+/**
+ * 封面上要不要叠标题。
+ * 默认自动：疑问句、反差词、清单数字这三类叠字能提高列表里的点击率；
+ * 其余保持纯图片（标题在列表里本来就显示，烧进图里只是重复）。
+ * --cover-title / --no-cover-title 可强制开关。
+ */
+function shouldOverlayTitle(title) {
+  const t = String(title || '');
+  if (/[？?]/.test(t)) {return true;}
+  if (/翻车|坑|不值|真相|别再|其实|错了|没想到|后悔/.test(t)) {return true;}
+  if (/\d/.test(t) && /个|件|种|招|步|瓶|款/.test(t)) {return true;}
+  return false;
+}
+
+/** 把 opts 的三态（true/false/undefined）与标题特征合成最终决定 */
+function resolveShowTitle(opts, title) {
+  if (opts.coverTitle === true) {return true;}
+  if (opts.coverTitle === false) {return false;}
+  return shouldOverlayTitle(title);
+}
+
 async function buildCoverBuffer(spec, article, opts) {
   const { hasImageProvider, generateAiCover } = require('./ai-cover');
 
@@ -187,7 +209,7 @@ async function buildCoverBuffer(spec, article, opts) {
           },
           {
             provider: opts.coverAiProvider || '',
-            showTitle: opts.coverTitle === true,
+            showTitle: resolveShowTitle(opts, article.title),
             showCategory: opts.coverCategory === true
           }
         );
@@ -210,7 +232,7 @@ async function buildCoverBuffer(spec, article, opts) {
   return renderCoverPng(
     { title: article.title, subtitle: article.digest, category: article.category },
     {
-      showTitle: opts.coverTitle === true,
+      showTitle: resolveShowTitle(opts, article.title),
       showCategory: opts.coverCategory === true,
       ...(coverColor ? { colorTo: coverColor } : {}),
       ...(themeSecondary ? { accent: themeSecondary } : {}),
@@ -467,4 +489,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage, insertSectionImages };
+module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage, insertSectionImages, shouldOverlayTitle, resolveShowTitle };

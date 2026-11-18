@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer } = require('../engine/cli');
+const { shouldOverlayTitle, resolveShowTitle, parseArgs, processOne, buildPreviewHtml, buildCoverBuffer } = require('../engine/cli');
 
 const ROOT = path.resolve(__dirname, '..');
 const ARTICLE = path.join(ROOT, 'articles', 'bbq_pairing.json');
@@ -258,5 +258,20 @@ describe('cli: processOne', () => {
     } finally {
       if (saved === undefined) {delete process.env.PUBLISH_STATE;} else {process.env.PUBLISH_STATE = saved;}
     }
+  });
+});
+
+describe('封面叠字策略', () => {
+  test('疑问句 / 反差词 / 清单数字才叠字', () => {
+    expect(shouldOverlayTitle('老酒开瓶翻车？这 3 个坑')).toBe(true);
+    expect(shouldOverlayTitle('买酒别再踩这个坑')).toBe(true);
+    expect(shouldOverlayTitle('3 个价位，照着买就行')).toBe(true);
+    expect(shouldOverlayTitle('波尔多的日常')).toBe(false);
+  });
+
+  test('--cover-title / --no-cover-title 可强制覆盖自动判断', () => {
+    expect(resolveShowTitle({ coverTitle: true }, '波尔多的日常')).toBe(true);
+    expect(resolveShowTitle({ coverTitle: false }, '老酒翻车？')).toBe(false);
+    expect(resolveShowTitle({ coverTitle: undefined }, '老酒翻车？')).toBe(true);
   });
 });
