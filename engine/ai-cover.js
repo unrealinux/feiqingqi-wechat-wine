@@ -349,7 +349,10 @@ function buildOverlaySvg(spec = {}, options = {}) {
   const accent = options.accent || DEFAULTS.accent;
   const footer = options.footer || process.env.COVER_FOOTER || DEFAULTS.footer;
   const pad = options.pad || 56;
-  const titleFontSize = options.titleFontSize || 46;
+  // 标题超过 20 个字时缩一号：满行 24 字会贴到右边缘，公众号列表里一裁就切字
+  const rawSize = options.titleFontSize || 46;
+  const titleChars = [...String(spec.title || '')].length;
+  const titleFontSize = options.titleFontSize ? rawSize : (titleChars > 20 ? Math.round(rawSize * 0.86) : rawSize);
   const lineHeight = Math.round(titleFontSize * 1.28);
 
   // 默认不把标题/分类烧进封面：标题在公众号正文列表里本就显示，
