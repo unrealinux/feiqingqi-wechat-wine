@@ -43,6 +43,7 @@ const ROOT = path.resolve(__dirname, '..');
 const ARTICLES_DIR = path.join(ROOT, 'articles');
 const STATE_PATH = path.join(ROOT, 'logs', 'publish-state.json');
 const OUT_PATH = path.join(ROOT, 'logs', 'stats.json');
+const HISTORY_PATH = path.join(ROOT, 'logs', 'stats-history.json');
 
 function parseArgs(argv = process.argv.slice(2)) {
   const out = { days: 7, date: '', json: false, save: true, help: false, from: '' };
@@ -177,6 +178,31 @@ function titleBucket(title) {
   return '>16 字';
 }
 
+/** 标题特征：用来回答「哪类标题真的有人点」，没有数据之前只能靠它做取舍 */
+const TITLE_FEATURES = [
+  { key: '疑问句', test: (t) => /[？?]/.test(t) },
+  { key: '含数字', test: (t) => /\d/.test(t) },
+  { key: '反差/避坑词', test: (t) => /翻车|坑|不值|真相|别再|其实|错了|没想到|后悔/.test(t) },
+  { key: '场景/人群词', test: (t) => /月薪|新手|打工人|送礼|约会|聚餐|家宴|预算|感恩|圣诞|春节|中秋|新年|周末/.test(t) }
+];
+
+/**
+ * 按标题特征分组算平均阅读（同一篇可以命中多个特征）。
+ * @returns {Array<{feature: string, n: number, avgUv: number}>}
+ */
+function featureStats(rows) {
+  const groups = TITLE_FEATURES.map((f) => {
+    const hit = rows.filter((r) => f.test(String(r.title || '')));
+    const uv = hit.reduce((sum, r) => sum + r.uv, 0);
+    return { feature: f.key, n: hit.length, avgUv: hit.length ? Math.round(uv / hit.length) : 0 };
+  });
+
+  const plain = rows.filter((r) => !TITLE_FEATURES.some((f) => f.test(String(r.title || ''))));
+  const plainUv = plain.reduce((sum, r) => sum + r.uv, 0);
+  groups.push({ feature: '都没有（对照）', n: plain.length, avgUv: plain.length ? Math.round(plainUv / plain.length) : 0 });
+  return groups.sort((a, b) => b.avgUv - a.avgUv);
+}
+
 /**
  * 汇总：总量、分类均值、标题长度均值、时段分布。
  * @returns {{total: object, byCategory: Array, byTitleLen: Array, byHour: Array}}
@@ -207,7 +233,13 @@ function summarize(rows, { index = new Map(), state = {} } = {}) {
       .map((g) => ({ ...g, avgUv: g.n ? Math.round(g.uv / g.n) : 0 }))
       .sort((a, b) => b.avgUv - a.avgUv);
 
-  return { total, byCategory: finish(groups.byCategory), byTitleLen: finish(groups.byTitleLen), byHour: finish(groups.byHour) };
+  return {
+    total,
+    byCategory: finish(groups.byCategory),
+    byTitleLen: finish(groups.byTitleLen),
+    byHour: finish(groups.byHour),
+    byFeature: featureStats(rows)
+  };
 }
 
 async function main() {
@@ -261,6 +293,14 @@ async function main() {
   if (cli.save) {
     fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
     fs.writeFileSync(OUT_PATH, `${JSON.stringify({ generatedAt: new Date().toISOString(), dates, rows, summary }, null, 2)}\n`, 'utf8');
+    // 每周一次，攒成历史后就能看趋势，而不是每次都是孤立的快照
+    try {
+      const hist = JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8'));
+      hist.push({ at: new Date().toISOString(), dates, total: summary.total, byFeature: summary.byFeature });
+      fs.writeFileSync(HISTORY_PATH, `${JSON.stringify(hist.slice(-52), null, 2)}\n`, 'utf8');
+    } catch (err) {
+      fs.writeFileSync(HISTORY_PATH, `${JSON.stringify([{ at: new Date().toISOString(), dates, total: summary.total, byFeature: summary.byFeature }], null, 2)}\n`, 'utf8');
+    }
   }
 
   if (cli.json) {
@@ -287,6 +327,7 @@ async function main() {
     table('按分类', summary.byCategory, 'key');
     table('按标题长度', summary.byTitleLen, 'key');
     table('按推送到点（草稿创建时间）', summary.byHour, 'key');
+    table('按标题特征', summary.byFeature.map((g) => ({ ...g, key: g.feature })), 'key');
 
     const top = [...rows].sort((a, b) => b.uv - a.uv).slice(0, 5);
     console.log('\n阅读最高 5 篇');
@@ -306,4 +347,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { parseArgs, parseCsv, rowsFromCsv, windowDates, loadArticleIndex, normalizeRow, titleBucket, summarize };
+module.exports = { parseArgs, parseCsv, rowsFromCsv, windowDates, loadArticleIndex, normalizeRow, titleBucket, featureStats, summarize };

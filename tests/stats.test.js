@@ -11,6 +11,7 @@ const {
   windowDates,
   normalizeRow,
   titleBucket,
+  featureStats,
   summarize
 } = require('../tools/stats');
 
@@ -109,6 +110,26 @@ describe('summarize', () => {
   test('按平均阅读降序，便于找规律', () => {
     const s = summarize(rows, { index, state });
     const avgs = s.byCategory.map((g) => g.avgUv);
+    expect([...avgs].sort((a, b) => b - a)).toEqual(avgs);
+  });
+});
+
+describe('featureStats（标题特征回测）', () => {
+  const rows = [
+    { date: 'd1', title: '老酒开瓶翻车？这 3 个坑很多人踩过', uv: 100 },
+    { date: 'd2', title: '这 3 个坑很多人踩过', uv: 60 },
+    { date: 'd3', title: '波尔多的日常', uv: 20 },
+    { date: 'd4', title: '波尔多的另一面', uv: 10 }
+  ];
+
+  test('同一篇可命中多个特征，按平均阅读降序', () => {
+    const stats = featureStats(rows);
+    const map = Object.fromEntries(stats.map((g) => [g.feature, g]));
+    expect(map['疑问句']).toMatchObject({ n: 1, avgUv: 100 });
+    expect(map['含数字']).toMatchObject({ n: 2, avgUv: 80 });
+    expect(map['反差/避坑词']).toMatchObject({ n: 2, avgUv: 80 });
+    expect(map['都没有（对照）']).toMatchObject({ n: 2, avgUv: 15 });
+    const avgs = stats.map((g) => g.avgUv);
     expect([...avgs].sort((a, b) => b - a)).toEqual(avgs);
   });
 });
