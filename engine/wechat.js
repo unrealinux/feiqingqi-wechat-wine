@@ -285,11 +285,11 @@ class WeChatClient {
    * @param {{offset?: number, count?: number}} [params]
    * @returns {Promise<{total: number, items: Array}>}
    */
-  listDrafts({ offset = 0, count = 20 } = {}) {
+  listDrafts({ offset = 0, count = 20, noContent = 1 } = {}) {
     return this.withToken(async (token) => {
       const res = await axios.post(
         `${this.endpoints.batchGetDrafts}?access_token=${token}`,
-        { offset, count, no_content: 1 },
+        { offset, count, no_content: noContent },
         { timeout: this.timeout }
       );
       if (res.data.errcode) {
@@ -334,6 +334,31 @@ class WeChatClient {
         throw new WeChatError(describeApiError(res.data, '拉取图文群发数据'), res.data);
       }
       return res.data.list || [];
+    });
+  }
+
+  /**
+   * 更新「图片消息」（article_type=newspic）草稿的正文或标题。
+   *
+   * 注意：newspic 必须提交**完整对象**（article_type / title / content / image_info），
+   * 只传 content 会被微信判成 [40007] invalid media_id。
+   * @param {{mediaId: string, article: object}} params article 为完整 news_item
+   */
+  updateNewspic({ mediaId, article }) {
+    if (!mediaId) {return Promise.reject(new WeChatError('updateNewspic 需要 mediaId'));}
+    if (!article || !article.article_type) {
+      return Promise.reject(new WeChatError('updateNewspic 需要完整 article（含 article_type）'));
+    }
+    return this.withToken(async (token) => {
+      const res = await axios.post(
+        `${this.endpoints.updateDraft}?access_token=${token}`,
+        { media_id: mediaId, index: 0, articles: article },
+        { timeout: this.timeout }
+      );
+      if (res.data.errcode) {
+        throw new WeChatError(describeApiError(res.data, '更新图片消息草稿'), res.data);
+      }
+      return res.data;
     });
   }
 

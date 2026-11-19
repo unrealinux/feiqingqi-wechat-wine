@@ -15,6 +15,7 @@ const {
   listArticleFiles,
   planPublishing,
   planBatch,
+  buildNewspicUpdate,
   markDraftStatus,
   staleReviewFiles,
   publishPending,
@@ -197,6 +198,37 @@ describe('publishPending', () => {
 
     expect(results[0].status).toBe('unexpected');
     expect(state).toEqual({});
+  });
+});
+
+describe('buildNewspicUpdate（图片消息草稿）', () => {
+  const newsItem = {
+    article_type: 'newspic',
+    title: '感恩节开一瓶加州霞多丽',
+    content: '暂无相关信息。',
+    image_info: { image_list: [{ image_media_id: 'M1' }, { image_media_id: 'M2' }] },
+    need_open_comment: 1,
+    only_fans_can_comment: 0
+  };
+
+  test('必须带完整对象：article_type / title / image_info 缺一不可', () => {
+    const article = buildNewspicUpdate(newsItem, '新文案');
+    expect(article).toMatchObject({
+      article_type: 'newspic',
+      title: newsItem.title,
+      content: '新文案',
+      image_info: newsItem.image_info
+    });
+  });
+
+  test('非 newspic 草稿直接拒绝（避免误改图文）', () => {
+    expect(() => buildNewspicUpdate({ article_type: 'news', title: 'T' }, 'x')).toThrow('newspic');
+  });
+
+  test('--fix-newspic / --set / --media-id 可解析', () => {
+    const o = parseCliArgs(['--fix-newspic', '--set', '文案', '--media-id', 'MID']);
+    expect(o).toMatchObject({ fixNewspic: true, setText: '文案', mediaId: 'MID' });
+    expect(parseCliArgs([]).fixNewspic).toBe(false);
   });
 });
 

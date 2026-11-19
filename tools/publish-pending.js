@@ -24,6 +24,8 @@
  *   node tools/publish-pending.js --file articles/x.json [--file ...]
  *   node tools/publish-pending.js --force              # 忽略状态与安全阀，全部重发
  *   node tools/publish-pending.js --draft-check        # 核对状态表里的草稿是否还在草稿箱
+ *   node tools/publish-pending.js --fix-newspic        # 列出「图片消息」草稿及其正文
+ *   node tools/publish-pending.js --fix-newspic --set "文案"  # 批量替换图片消息正文
  *   node tools/publish-pending.js --baseline           # 把当前所有文章记为「已处理」，不发草稿
  *
  * 安全阀（为什么不是「有几篇发几篇」）：
@@ -126,12 +128,16 @@ async function publishPending({ pending, state, statePath, opts, processOne: run
 function parseCliArgs(argv) {
   const files = [];
   let limit = DEFAULT_LIMIT;
+  let setText = '';
+  let mediaId = '';
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--file') {files.push(argv[++i]);}
     if (argv[i] === '--limit') {
       const n = Number(argv[++i]);
       if (Number.isFinite(n) && n > 0) {limit = Math.floor(n);}
     }
+    if (argv[i] === '--set') {setText = String(argv[++i] || '');}
+    if (argv[i] === '--media-id') {mediaId = String(argv[++i] || '');}
   }
   return {
     dryRun: argv.includes('--dry-run'),
@@ -142,6 +148,9 @@ function parseCliArgs(argv) {
     quiet: argv.includes('--quiet'),
     help: argv.includes('-h') || argv.includes('--help'),
     limit,
+    setText,
+    mediaId,
+    fixNewspic: argv.includes('--fix-newspic'),
     files: files.filter(Boolean)
   };
 }
@@ -195,6 +204,42 @@ function staleReviewFiles({ dir = REVIEW_DIR, days = 14, now = Date.now() } = {}
     .filter((f) => f.endsWith('.json') && now - fs.statSync(path.join(dir, f)).mtimeMs > maxAge);
 }
 
+/**
+ * 由草稿箱返回的 news_item 组装 newspic 更新对象。
+ * 微信要求提交完整对象——只传 content 会得到 [40007] invalid media_id。
+ * @param {object} newsItem draft/batchget 返回的 news_item[0]
+ * @param {string} content 新正文
+ */
+function buildNewspicUpdate(newsItem, content) {
+  const item = newsItem || {};
+  if (item.article_type !== 'newspic') {
+    throw new Error('只能更新 article_type=newspic 的草稿');
+  }
+  return {
+    article_type: 'newspic',
+    title: item.title || '',
+    content: String(content || ''),
+    image_info: item.image_info || { image_list: [] },
+    need_open_comment: item.need_open_comment === undefined ? 1 : item.need_open_comment,
+    only_fans_can_comment: item.only_fans_can_comment || 0
+  };
+}
+
+/** 拉全量草稿（含正文），贴图草稿数量少，一次翻 10 页足够 */
+async function listAllDrafts(client) {
+  const items = [];
+  let offset = 0;
+  let total = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const r = await client.listDrafts({ offset, count: 20, noContent: 0 });
+    total = r.total;
+    items.push(...r.items);
+    offset += r.items.length;
+    if (!r.items.length || offset >= total) {break;}
+  }
+  return { total, items };
+}
+
 async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
   if (cli.help) {usage(); return 0;}
@@ -210,6 +255,59 @@ async function main() {
   });
 
   const say = cli.quiet ? () => {} : (...a) => console.log(...a);
+
+  if (cli.fixNewspic) {
+    const { WeChatClient } = require('../engine/wechat');
+    const client = new WeChatClient();
+    let items;
+    try {
+      ({ items } = await listAllDrafts(client));
+    } catch (err) {
+      console.error(`❌ 读取草稿列表失败：${String(err.message).split('\n')[0]}`);
+      return 1;
+    }
+
+    const targets = items
+      .filter((it) => {
+        const ni = (it.content && it.content.news_item && it.content.news_item[0]) || {};
+        if (ni.article_type !== 'newspic') {return false;}
+        return !cli.mediaId || it.media_id === cli.mediaId;
+      });
+
+    if (!targets.length) {
+      say('✅ 草稿箱里没有图片消息草稿（newspic）');
+      return 0;
+    }
+
+    const show = (it) => {
+      const ni = it.content.news_item[0];
+      say(`   ${it.media_id.slice(0, 16)}… ｜ ${ni.title}`);
+      say(`      正文：${JSON.stringify(ni.content || '')}`);
+    };
+
+    if (!cli.setText) {
+      say(`🔎 图片消息草稿 ${targets.length} 篇：`);
+      targets.forEach(show);
+      say('\n   替换正文：--fix-newspic --set "新文案"（可加 --media-id 只改一条）');
+      return 0;
+    }
+
+    let ok = 0;
+    let failed = 0;
+    for (const it of targets) {
+      try {
+        const article = buildNewspicUpdate(it.content.news_item[0], cli.setText);
+        await client.updateNewspic({ mediaId: it.media_id, article });
+        ok += 1;
+        say(`   ✅ ${it.media_id.slice(0, 16)}… 正文已替换`);
+      } catch (err) {
+        failed += 1;
+        say(`   ❌ ${it.media_id.slice(0, 16)}… ${String(err.message).split('\n')[0]}`);
+      }
+    }
+    say(`\n完成：成功 ${ok} ｜ 失败 ${failed}`);
+    return failed ? 1 : 0;
+  }
 
   if (cli.draftCheck) {
     const { WeChatClient } = require('../engine/wechat');
@@ -343,6 +441,8 @@ module.exports = {
   listArticleFiles,
   planPublishing,
   planBatch,
+  buildNewspicUpdate,
+  listAllDrafts,
   markDraftStatus,
   staleReviewFiles,
   publishPending,
