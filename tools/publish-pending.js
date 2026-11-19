@@ -26,6 +26,8 @@
  *   node tools/publish-pending.js --draft-check        # 核对状态表里的草稿是否还在草稿箱
  *   node tools/publish-pending.js --fix-newspic        # 列出「图片消息」草稿及其正文
  *   node tools/publish-pending.js --fix-newspic --set "文案"  # 批量替换图片消息正文
+ *   node tools/publish-pending.js --fix-newspic --caption-from articles/x.json
+ *                                        # 由文章自动生成一段 200~400 字贴图文案
  *   node tools/publish-pending.js --baseline           # 把当前所有文章记为「已处理」，不发草稿
  *
  * 安全阀（为什么不是「有几篇发几篇」）：
@@ -130,6 +132,7 @@ function parseCliArgs(argv) {
   let limit = DEFAULT_LIMIT;
   let setText = '';
   let mediaId = '';
+  let captionFrom = '';
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--file') {files.push(argv[++i]);}
     if (argv[i] === '--limit') {
@@ -138,6 +141,7 @@ function parseCliArgs(argv) {
     }
     if (argv[i] === '--set') {setText = String(argv[++i] || '');}
     if (argv[i] === '--media-id') {mediaId = String(argv[++i] || '');}
+    if (argv[i] === '--caption-from') {captionFrom = String(argv[++i] || '');}
   }
   return {
     dryRun: argv.includes('--dry-run'),
@@ -150,6 +154,7 @@ function parseCliArgs(argv) {
     limit,
     setText,
     mediaId,
+    captionFrom,
     fixNewspic: argv.includes('--fix-newspic'),
     files: files.filter(Boolean)
   };
@@ -225,6 +230,42 @@ function buildNewspicUpdate(newsItem, content) {
   };
 }
 
+/**
+ * 由文章 JSON 生成图片消息的正文（不是短文，200~400 字）。
+ * 结构：钩子句 + 摘要 + 3 条要点 + 收尾，去掉「关注/在看/留言」这类只在图文里有效的引导。
+ * @param {object} spec articles/*.json
+ */
+function buildCaptionFromArticle(spec) {
+  if (!spec || typeof spec !== 'object') {throw new Error('需要文章 JSON 对象');}
+  const blocks = Array.isArray(spec.content) ? spec.content : [];
+  const lead = (blocks.find((b) => b.type === 'lead') || {}).text || '';
+  const digest = String(spec.digest || '').trim();
+
+  const points = [];
+  blocks.forEach((b) => {
+    if (!b) {return;}
+    if (b.type === 'list' && Array.isArray(b.items)) {points.push(...b.items);}
+    if (b.type === 'tip' && b.text) {points.push(`${b.heading ? `${b.heading}：` : ''}${b.text}`);}
+  });
+
+  const tail = (blocks.filter((b) => b.type === 'end').pop() || {}).text || '';
+  const clean = (t) => String(t || '').replace(/[^。！？]*(关注|在看|留言|转发|点赞)[^。！？]*[。！？]?/g, '').trim();
+
+  const parts = [];
+  if (lead) {parts.push(clean(lead));} else if (digest) {parts.push(digest);}
+  const picked = points.slice(0, 3).map((p) => `· ${String(p).trim()}`);
+  if (picked.length) {parts.push(picked.join('\n'));}
+  const closing = clean(tail);
+  if (closing) {parts.push(closing);}
+
+  const text = parts.filter(Boolean).join('\n\n');
+  // 太长就截到句子边界，微信图片消息的正文会被折叠，留 400 字以内更好读
+  if ([...text].length <= 400) {return text;}
+  const cut = [...text].slice(0, 400).join('');
+  const at = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
+  return at > 120 ? cut.slice(0, at + 1) : cut;
+}
+
 /** 拉全量草稿（含正文），贴图草稿数量少，一次翻 10 页足够 */
 async function listAllDrafts(client) {
   const items = [];
@@ -279,13 +320,25 @@ async function main() {
       return 0;
     }
 
+    let setText = cli.setText;
+    if (!setText && cli.captionFrom) {
+      try {
+        const spec = JSON.parse(fs.readFileSync(path.resolve(cli.captionFrom), 'utf8'));
+        setText = buildCaptionFromArticle(spec);
+        say(`📝 由 ${path.basename(cli.captionFrom)} 生成文案 ${[...setText].length} 字：\n${setText}\n`);
+      } catch (err) {
+        console.error(`❌ 生成文案失败：${String(err.message).split('\n')[0]}`);
+        return 2;
+      }
+    }
+
     const show = (it) => {
       const ni = it.content.news_item[0];
       say(`   ${it.media_id.slice(0, 16)}… ｜ ${ni.title}`);
       say(`      正文：${JSON.stringify(ni.content || '')}`);
     };
 
-    if (!cli.setText) {
+    if (!setText) {
       say(`🔎 图片消息草稿 ${targets.length} 篇：`);
       targets.forEach(show);
       say('\n   替换正文：--fix-newspic --set "新文案"（可加 --media-id 只改一条）');
@@ -296,7 +349,7 @@ async function main() {
     let failed = 0;
     for (const it of targets) {
       try {
-        const article = buildNewspicUpdate(it.content.news_item[0], cli.setText);
+        const article = buildNewspicUpdate(it.content.news_item[0], setText);
         await client.updateNewspic({ mediaId: it.media_id, article });
         ok += 1;
         say(`   ✅ ${it.media_id.slice(0, 16)}… 正文已替换`);
@@ -442,6 +495,7 @@ module.exports = {
   planPublishing,
   planBatch,
   buildNewspicUpdate,
+  buildCaptionFromArticle,
   listAllDrafts,
   markDraftStatus,
   staleReviewFiles,

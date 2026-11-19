@@ -128,6 +128,7 @@ logs/                  日志与监控状态（gitignore）
 | `npm run publish:pending -- --draft-check` | 核对状态表里的草稿是否还在草稿箱 |
 | `npm run publish:pending -- --fix-newspic` | 列出「图片消息」草稿及其正文（平台自动转贴图时正文为空） |
 | `npm run publish:pending -- --fix-newspic --set "文案"` | 批量替换图片消息正文 |
+| `npm run publish:pending -- --fix-newspic --caption-from articles/x.json` | 由文章自动生成 200~400 字贴图文案 |
 | `npm run publish:pending -- --baseline` | 把现有文章全部记为已处理（不发草稿，状态丢失后用） |
 | `npm run stats` | **阅读量复盘**（图文群发数据；未认证号用 `--from 导出.csv`，按标题特征分组） |
 | `npm test` | 运行全部测试 |

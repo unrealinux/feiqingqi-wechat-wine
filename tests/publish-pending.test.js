@@ -16,6 +16,7 @@ const {
   planPublishing,
   planBatch,
   buildNewspicUpdate,
+  buildCaptionFromArticle,
   markDraftStatus,
   staleReviewFiles,
   publishPending,
@@ -229,6 +230,39 @@ describe('buildNewspicUpdate（图片消息草稿）', () => {
     const o = parseCliArgs(['--fix-newspic', '--set', '文案', '--media-id', 'MID']);
     expect(o).toMatchObject({ fixNewspic: true, setText: '文案', mediaId: 'MID' });
     expect(parseCliArgs([]).fixNewspic).toBe(false);
+  });
+});
+
+describe('buildCaptionFromArticle（自动贴图文案）', () => {
+  const spec = {
+    title: 'T',
+    digest: '摘要',
+    content: [
+      { type: 'lead', text: '如果你在饭局上开一瓶加州霞多丽，大概率会听到两种反应。' },
+      { type: 'list', items: ['配烤禽更稳', '空口喝选清爽型'] },
+      { type: 'tip', heading: '小贴士', text: '先分清自己想要哪一种' },
+      { type: 'end', text: '酒没有好坏。喜欢就点个在看，留言说说。' }
+    ]
+  };
+
+  test('带导语、要点与收尾，去掉只在图文里有效的引导', () => {
+    const c = buildCaptionFromArticle(spec);
+    expect(c).toContain('如果你在饭局上');
+    expect(c).toContain('· 配烤禽更稳');
+    expect(c).toContain('小贴士：先分清');
+    expect(c).not.toContain('在看');
+    expect(c).not.toContain('留言');
+  });
+
+  test('上限 400 字，截在句号处', () => {
+    const long = { ...spec, content: [{ type: 'lead', text: '句子。'.repeat(400) }] };
+    const c = buildCaptionFromArticle(long);
+    expect([...c].length).toBeLessThanOrEqual(400);
+    expect(c.endsWith('。')).toBe(true);
+  });
+
+  test('没有导语时退回摘要', () => {
+    expect(buildCaptionFromArticle({ digest: '只有摘要', content: [] })).toBe('只有摘要');
   });
 });
 
