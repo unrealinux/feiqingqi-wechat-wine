@@ -23,10 +23,9 @@ crontab -l 2>/dev/null \
   | grep -v "^# wine-cron:" > "$TMP" || true
 
 cat >> "$TMP" <<EOF
-# wine-cron:generate 07:30 抓素材 → 写稿 → AI 封面 → 建草稿（当天群发用这篇）
-30 7 * * * $RUN generate
-# wine-cron:generate-review 14:30 只写进 _review/ 备选（订阅号每天只能群发 1 次）
-30 14 * * * $RUN generate-review
+# wine-cron:generate 07:30 / 14:30 抓素材 → 写稿 → AI 封面 → 建草稿
+# 注意：订阅号每天只能群发 1 次，两篇里必然有一篇只能「发表」（粉丝收不到推送）
+30 7,14 * * * $RUN generate
 # wine-cron:publish 11:00 补发上次失败的草稿（幂等）
 0 11 * * * $RUN publish
 # wine-cron:ipwatch 每小时 :05 自检出口 IP 与白名单
