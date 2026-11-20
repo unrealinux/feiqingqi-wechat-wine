@@ -26,6 +26,7 @@
  *   node tools/publish-pending.js --draft-check        # 核对状态表里的草稿是否还在草稿箱
  *   node tools/publish-pending.js --fix-newspic        # 列出「图片消息」草稿及其正文
  *   node tools/publish-pending.js --fix-newspic --set "文案"  # 批量替换图片消息正文
+ *   node tools/publish-pending.js --fix-newspic --caption-auto      # 用文章里存好的文案
  *   node tools/publish-pending.js --fix-newspic --caption-from articles/x.json
  *                                        # 由文章自动生成一段 200~400 字贴图文案
  *   node tools/publish-pending.js --baseline           # 把当前所有文章记为「已处理」，不发草稿
@@ -45,6 +46,7 @@ const path = require('path');
 const { parseArgs, processOne } = require('../engine/cli');
 const { resolveStatePath, loadState, saveState, recordPublished } = require('../engine/publish-state');
 const { alert } = require('./notifier');
+const { buildCaptionFromArticle } = require('../engine/wine-writer');
 
 const ROOT = path.resolve(__dirname, '..');
 const ARTICLES_DIR = path.join(ROOT, 'articles');
@@ -133,6 +135,7 @@ function parseCliArgs(argv) {
   let setText = '';
   let mediaId = '';
   let captionFrom = '';
+  let captionAuto = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--file') {files.push(argv[++i]);}
     if (argv[i] === '--limit') {
@@ -142,6 +145,7 @@ function parseCliArgs(argv) {
     if (argv[i] === '--set') {setText = String(argv[++i] || '');}
     if (argv[i] === '--media-id') {mediaId = String(argv[++i] || '');}
     if (argv[i] === '--caption-from') {captionFrom = String(argv[++i] || '');}
+    if (argv[i] === '--caption-auto') {captionAuto = true;}
   }
   return {
     dryRun: argv.includes('--dry-run'),
@@ -155,6 +159,7 @@ function parseCliArgs(argv) {
     setText,
     mediaId,
     captionFrom,
+    captionAuto,
     fixNewspic: argv.includes('--fix-newspic'),
     files: files.filter(Boolean)
   };
@@ -230,42 +235,6 @@ function buildNewspicUpdate(newsItem, content) {
   };
 }
 
-/**
- * 由文章 JSON 生成图片消息的正文（不是短文，200~400 字）。
- * 结构：钩子句 + 摘要 + 3 条要点 + 收尾，去掉「关注/在看/留言」这类只在图文里有效的引导。
- * @param {object} spec articles/*.json
- */
-function buildCaptionFromArticle(spec) {
-  if (!spec || typeof spec !== 'object') {throw new Error('需要文章 JSON 对象');}
-  const blocks = Array.isArray(spec.content) ? spec.content : [];
-  const lead = (blocks.find((b) => b.type === 'lead') || {}).text || '';
-  const digest = String(spec.digest || '').trim();
-
-  const points = [];
-  blocks.forEach((b) => {
-    if (!b) {return;}
-    if (b.type === 'list' && Array.isArray(b.items)) {points.push(...b.items);}
-    if (b.type === 'tip' && b.text) {points.push(`${b.heading ? `${b.heading}：` : ''}${b.text}`);}
-  });
-
-  const tail = (blocks.filter((b) => b.type === 'end').pop() || {}).text || '';
-  const clean = (t) => String(t || '').replace(/[^。！？]*(关注|在看|留言|转发|点赞)[^。！？]*[。！？]?/g, '').trim();
-
-  const parts = [];
-  if (lead) {parts.push(clean(lead));} else if (digest) {parts.push(digest);}
-  const picked = points.slice(0, 3).map((p) => `· ${String(p).trim()}`);
-  if (picked.length) {parts.push(picked.join('\n'));}
-  const closing = clean(tail);
-  if (closing) {parts.push(closing);}
-
-  const text = parts.filter(Boolean).join('\n\n');
-  // 太长就截到句子边界，微信图片消息的正文会被折叠，留 400 字以内更好读
-  if ([...text].length <= 400) {return text;}
-  const cut = [...text].slice(0, 400).join('');
-  const at = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
-  return at > 120 ? cut.slice(0, at + 1) : cut;
-}
-
 /** 拉全量草稿（含正文），贴图草稿数量少，一次翻 10 页足够 */
 async function listAllDrafts(client) {
   const items = [];
@@ -279,6 +248,37 @@ async function listAllDrafts(client) {
     if (!r.items.length || offset >= total) {break;}
   }
   return { total, items };
+}
+
+/**
+ * 贴图草稿的标题被平台截到 20 字，用「前缀匹配」把草稿对回本地文章。
+ * @param {string} draftTitle 草稿标题（可能被截断）
+ * @param {Array<{file: string, title: string, caption?: string}>} articles
+ */
+function matchCaptionByTitle(draftTitle, articles) {
+  const t = String(draftTitle || '').trim();
+  if (!t) {return null;}
+  const norm = (x) => String(x || '').replace(/\s+/g, '');
+  const hit = (articles || []).find((a) => {
+    const at = norm(a.title);
+    return at && (at.startsWith(norm(t)) || norm(t).startsWith(at.slice(0, 20)));
+  });
+  return hit && hit.caption ? hit.caption : null;
+}
+
+/** 读本地文章里的 wechatPicCaption，供 --caption-auto 使用 */
+function loadArticleCaptions(dir = ARTICLES_DIR) {
+  const out = [];
+  if (!fs.existsSync(dir)) {return out;}
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    try {
+      const spec = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (spec.title && spec.wechatPicCaption) {
+        out.push({ file: f, title: spec.title, caption: spec.wechatPicCaption });
+      }
+    } catch (err) { /* 单篇读坏不影响匹配 */ }
+  }
+  return out;
 }
 
 async function main() {
@@ -321,6 +321,32 @@ async function main() {
     }
 
     let setText = cli.setText;
+    if (!setText && cli.captionAuto) {
+      const articles = loadArticleCaptions();
+      const matched = targets.filter((it) => matchCaptionByTitle(it.content.news_item[0].title, articles));
+      if (!matched.length) {
+        say('⚠️  本地文章里没有可用的 wechatPicCaption，回退到 --caption-from 或 --set');
+      } else {
+        say(`📝 用文章里存好的文案（${matched.length} 篇匹配）`);
+      }
+      // 逐条用匹配到的文案更新
+      let okAuto = 0;
+      let failAuto = 0;
+      for (const it of matched) {
+        try {
+          const caption = matchCaptionByTitle(it.content.news_item[0].title, articles);
+          await client.updateNewspic({ mediaId: it.media_id, article: buildNewspicUpdate(it.content.news_item[0], caption) });
+          okAuto += 1;
+          say(`   ✅ ${it.media_id.slice(0, 16)}… ${[...caption].length} 字`);
+        } catch (err) {
+          failAuto += 1;
+          say(`   ❌ ${it.media_id.slice(0, 16)}… ${String(err.message).split('\n')[0]}`);
+        }
+      }
+      say(`\n完成：成功 ${okAuto} ｜ 失败 ${failAuto}`);
+      return failAuto ? 1 : 0;
+    }
+
     if (!setText && cli.captionFrom) {
       try {
         const spec = JSON.parse(fs.readFileSync(path.resolve(cli.captionFrom), 'utf8'));
@@ -496,6 +522,8 @@ module.exports = {
   planBatch,
   buildNewspicUpdate,
   buildCaptionFromArticle,
+  matchCaptionByTitle,
+  loadArticleCaptions,
   listAllDrafts,
   markDraftStatus,
   staleReviewFiles,

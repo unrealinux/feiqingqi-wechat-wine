@@ -226,6 +226,9 @@ describe('generateSpec', () => {
     expect(chatFn.calls).toHaveLength(1);
     expect(r.spec.name).toMatch(/^ai_wine_\d{8}_/);
     expect(r.spec.publishDate).toMatch(/^\d{8}$/);
+    // 平台把图文转成贴图时正文是空的，生成阶段就把文案存好
+    expect(r.spec.wechatPicCaption).toBeTruthy();
+    expect([...r.spec.wechatPicCaption].length).toBeGreaterThan(20);
   });
 
   test('第一次太短 -> 自动重试，并把原因回填给模型', async () => {

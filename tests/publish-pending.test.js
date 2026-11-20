@@ -17,6 +17,7 @@ const {
   planBatch,
   buildNewspicUpdate,
   buildCaptionFromArticle,
+  matchCaptionByTitle,
   markDraftStatus,
   staleReviewFiles,
   publishPending,
@@ -263,6 +264,26 @@ describe('buildCaptionFromArticle（自动贴图文案）', () => {
 
   test('没有导语时退回摘要', () => {
     expect(buildCaptionFromArticle({ digest: '只有摘要', content: [] })).toBe('只有摘要');
+  });
+});
+
+describe('matchCaptionByTitle（贴图草稿对回本地文章）', () => {
+  const articles = [
+    { file: 'a.json', title: '感恩节开一瓶加州霞多丽，为什么有人爱有人嫌？', caption: '长文案' }
+  ];
+
+  test('平台截断到 20 字也能匹配上', () => {
+    expect(matchCaptionByTitle('感恩节开一瓶加州霞多丽，为什么有人爱有人', articles)).toBe('长文案');
+  });
+
+  test('完整标题、空标题、无匹配分别处理', () => {
+    expect(matchCaptionByTitle('感恩节开一瓶加州霞多丽，为什么有人爱有人嫌？', articles)).toBe('长文案');
+    expect(matchCaptionByTitle('', articles)).toBeNull();
+    expect(matchCaptionByTitle('完全不相干的标题', articles)).toBeNull();
+  });
+
+  test('文章没有存文案时返回 null（调用方回退 --caption-from）', () => {
+    expect(matchCaptionByTitle('感恩节开一瓶加州霞多丽', [{ title: '感恩节开一瓶加州霞多丽' }])).toBeNull();
   });
 });
 

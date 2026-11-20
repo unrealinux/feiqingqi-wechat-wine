@@ -149,6 +149,42 @@ function pickTitle(spec) {
   return { title: best, candidates: list, scores: scored };
 }
 
+/**
+ * 由文章 JSON 生成图片消息的正文（不是短文，200~400 字）。
+ * 结构：钩子句 + 摘要 + 3 条要点 + 收尾，去掉「关注/在看/留言」这类只在图文里有效的引导。
+ * @param {object} spec articles/*.json
+ */
+function buildCaptionFromArticle(spec) {
+  if (!spec || typeof spec !== 'object') {throw new Error('需要文章 JSON 对象');}
+  const blocks = Array.isArray(spec.content) ? spec.content : [];
+  const lead = (blocks.find((b) => b.type === 'lead') || {}).text || '';
+  const digest = String(spec.digest || '').trim();
+
+  const points = [];
+  blocks.forEach((b) => {
+    if (!b) {return;}
+    if (b.type === 'list' && Array.isArray(b.items)) {points.push(...b.items);}
+    if (b.type === 'tip' && b.text) {points.push(`${b.heading ? `${b.heading}：` : ''}${b.text}`);}
+  });
+
+  const tail = (blocks.filter((b) => b.type === 'end').pop() || {}).text || '';
+  const clean = (t) => String(t || '').replace(/[^。！？]*(关注|在看|留言|转发|点赞)[^。！？]*[。！？]?/g, '').trim();
+
+  const parts = [];
+  if (lead) {parts.push(clean(lead));} else if (digest) {parts.push(digest);}
+  const picked = points.slice(0, 3).map((p) => `· ${String(p).trim()}`);
+  if (picked.length) {parts.push(picked.join('\n'));}
+  const closing = clean(tail);
+  if (closing) {parts.push(closing);}
+
+  const text = parts.filter(Boolean).join('\n\n');
+  // 太长就截到句子边界，微信图片消息的正文会被折叠，留 400 字以内更好读
+  if ([...text].length <= 400) {return text;}
+  const cut = [...text].slice(0, 400).join('');
+  const at = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
+  return at > 120 ? cut.slice(0, at + 1) : cut;
+}
+
 /** 分类白名单（来自 engine/article.js，新增类别请先去那边登记） */
 const ALLOWED_CATEGORIES = CATEGORIES;
 
@@ -548,6 +584,7 @@ module.exports = {
   findUngroundedHeadNumbers,
   scoreTitle,
   pickTitle,
+  buildCaptionFromArticle,
   checkStructure,
   slugify,
   finalizeSpec,

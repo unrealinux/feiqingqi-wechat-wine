@@ -63,6 +63,7 @@ const {
   finalizeSpec,
   guardSpec,
   pickTitle,
+  buildCaptionFromArticle,
   scoreTitle,
   slugify,
   todayString,
@@ -267,6 +268,8 @@ async function generateSpec({
         name: buildName({ title: guarded.spec.title, category: guarded.spec.category, now }),
         now,
       });
+      // 平台把已发表图文转成「图片消息」时正文是空的，这里先把文案备好
+      spec.wechatPicCaption = buildCaptionFromArticle(spec);
       const errors = validateSpec(spec);
       if (errors.length) {
         throw new Error(`引擎校验不通过: ${errors.join('; ')}`);
