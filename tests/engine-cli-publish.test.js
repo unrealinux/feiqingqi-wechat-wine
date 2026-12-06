@@ -14,6 +14,7 @@ jest.mock('../engine/wechat', () => {
     uploadThumb: jest.fn(),
     uploadContentImage: jest.fn(),
     draftExists: jest.fn(),
+    listDrafts: jest.fn(),
     addDraft: jest.fn(),
     updateDraft: jest.fn()
   };
@@ -46,6 +47,7 @@ beforeEach(() => {
   client.uploadThumb.mockResolvedValue({ media_id: 'THUMB_ID' });
   client.uploadContentImage.mockResolvedValue('https://mmbiz.qpic.cn/body.png');
   client.draftExists.mockResolvedValue(true);
+  client.listDrafts.mockResolvedValue({ total: 0, items: [] });
   client.addDraft.mockResolvedValue({ media_id: 'DRAFT_ID' });
   client.updateDraft.mockResolvedValue({});
 });

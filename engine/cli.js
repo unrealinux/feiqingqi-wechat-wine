@@ -304,6 +304,29 @@ async function insertSectionImages(spec, article, coverBuffer, client, opts, max
   return inserted;
 }
 
+/**
+ * 草稿箱里是否已有同标题草稿。
+ *
+ * draft/add 不幂等：同一天跑两次写稿（或补跑），模型面对同一批素材会选出
+ * 同一句标题，草稿箱里就多一条完全一样的稿子。这里按标题比对，命中就跳过。
+ * @returns {Promise<string|null>} 已有草稿的 media_id
+ */
+async function findDraftByTitle(client, title) {
+  const want = String(title || '').trim();
+  if (!want) {return null;}
+  let offset = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const { total, items } = await client.listDrafts({ offset, count: 20, noContent: 0 });
+    for (const it of items) {
+      const newsItem = (it.content && it.content.news_item && it.content.news_item[0]) || {};
+      if (String(newsItem.title || '').trim() === want) {return it.media_id;}
+    }
+    offset += items.length;
+    if (!items.length || offset >= total) {break;}
+  }
+  return null;
+}
+
 async function processOne(file, opts) {
   const spec = JSON.parse(fs.readFileSync(file, 'utf8'));
   const name = spec.name || path.basename(file, '.json');
@@ -409,6 +432,14 @@ async function processOne(file, opts) {
       result.status = 'updated';
       result.draftMediaId = opts.updateDraft;
     } else {
+      // 同标题已有草稿就不再建（补跑/一天两跑会把同一句标题发两遍）
+      const existing = await findDraftByTitle(client, article.title);
+      if (existing) {
+        log(opts, `   ⏭  跳过：草稿箱已有同标题草稿 media_id=${existing}（要重建先删掉那条）`);
+        result.status = 'duplicate';
+        result.draftMediaId = existing;
+        return result;
+      }
       const draft = await client.addDraft(payload);
       log(opts, `   ✅ 草稿已创建 media_id=${draft.media_id}`);
       result.status = 'published';
@@ -489,4 +520,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage, insertSectionImages, shouldOverlayTitle, resolveShowTitle };
+module.exports = { parseArgs, processOne, buildPreviewHtml, buildCoverBuffer, insertBodyImage, insertSectionImages, shouldOverlayTitle, resolveShowTitle, findDraftByTitle };
