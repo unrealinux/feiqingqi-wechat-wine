@@ -60,42 +60,97 @@ const TERM_GUARD = [
  * 常见葡萄品种的英文 / 中文对照。
  * 模型最容易在这里张冠李戴：10-21 那篇素材是 Sauvignon Blanc，正文全写成了「霞多丽」。
  */
-const GRAPE_NAMES = [
-  ['Sauvignon Blanc', '长相思'],
-  ['Cabernet Sauvignon', '赤霞珠'],
-  ['Cabernet Franc', '品丽珠'],
-  ['Chardonnay', '霞多丽'],
-  ['Merlot', '梅洛'],
-  ['Pinot Noir', '黑皮诺'],
-  ['Riesling', '雷司令'],
-  ['Shiraz', '西拉'],
-  ['Syrah', '西拉'],
-  ['Tempranillo', '丹魄'],
-  ['Sangiovese', '桑娇维塞'],
-  ['Nebbiolo', '内比奥罗'],
-  ['Grenache', '歌海娜'],
-  ['Malbec', '马尔贝克'],
-  ['Zinfandel', '仙粉黛'],
-  ['Chenin Blanc', '白诗南'],
-  // 素材里常只写 Chenin（卢瓦尔产区报道尤其如此），不加这个别名会误判成张冠李戴
-  ['Chenin', '白诗南'],
-  ['Viognier', '维欧尼'],
+/**
+ * 常见葡萄品种：中文名可多个写法，英文名也要覆盖别名。
+ * 素材里只写别名（Chenin、Garnacha、Cabernet）时不能误判成张冠李戴。
+ */
+const GRAPES = [
+  { zh: ['长相思'], en: ['Sauvignon Blanc', 'Fume Blanc'] },
+  { zh: ['赤霞珠'], en: ['Cabernet Sauvignon', 'Cabernet', 'Cab Sauv'] },
+  { zh: ['品丽珠'], en: ['Cabernet Franc'] },
+  { zh: ['霞多丽'], en: ['Chardonnay'] },
+  { zh: ['梅洛'], en: ['Merlot'] },
+  { zh: ['黑皮诺'], en: ['Pinot Noir', 'Spatburgunder', 'Pinot Nero'] },
+  { zh: ['雷司令'], en: ['Riesling'] },
+  { zh: ['西拉'], en: ['Shiraz', 'Syrah'] },
+  { zh: ['丹魄'], en: ['Tempranillo', 'Tinta Roriz', 'Tinto Fino'] },
+  { zh: ['桑娇维塞'], en: ['Sangiovese'] },
+  { zh: ['内比奥罗'], en: ['Nebbiolo'] },
+  { zh: ['歌海娜'], en: ['Grenache', 'Garnacha', 'Cannonau'] },
+  { zh: ['马尔贝克'], en: ['Malbec'] },
+  { zh: ['仙粉黛'], en: ['Zinfandel'] },
+  { zh: ['普里米蒂沃'], en: ['Primitivo'] },
+  { zh: ['白诗南'], en: ['Chenin Blanc', 'Chenin'] },
+  { zh: ['维欧尼'], en: ['Viognier'] },
+  { zh: ['灰皮诺', '灰比诺'], en: ['Pinot Gris', 'Pinot Grigio', 'Grauburgunder'] },
+  { zh: ['白皮诺'], en: ['Pinot Blanc', 'Weissburgunder'] },
+  { zh: ['莫尼耶皮诺'], en: ['Pinot Meunier', 'Meunier'] },
+  { zh: ['琼瑶浆'], en: ['Gewurztraminer', 'Gewürztraminer', 'Traminer'] },
+  { zh: ['麝香', '莫斯卡托'], en: ['Muscat', 'Moscato', 'Moscatel'] },
+  { zh: ['佳丽酿'], en: ['Carignan', 'Carinena', 'Carignano'] },
+  { zh: ['神索'], en: ['Cinsault', 'Cinsaut'] },
+  { zh: ['慕合怀特', '莫纳斯特雷尔'], en: ['Mourvedre', 'Mourvèdre', 'Monastrell', 'Mataro'] },
+  { zh: ['小维多'], en: ['Petit Verdot'] },
+  { zh: ['佳美娜'], en: ['Carmenere', 'Carménère'] },
+  { zh: ['佳美'], en: ['Gamay'] },
+  { zh: ['格雷拉'], en: ['Glera', 'Prosecco'] },
+  { zh: ['阿尔巴利诺'], en: ['Albarino', 'Albariño', 'Alvarinho'] },
+  { zh: ['维蒙蒂诺'], en: ['Vermentino', 'Rolle'] },
+  { zh: ['菲亚诺'], en: ['Fiano'] },
+  { zh: ['格雷克'], en: ['Greco', 'Greco di Tufo'] },
+  { zh: ['阿格丽亚尼科'], en: ['Aglianico'] },
+  { zh: ['巴贝拉'], en: ['Barbera'] },
+  { zh: ['多切托'], en: ['Dolcetto'] },
+  { zh: ['玛珊'], en: ['Marsanne'] },
+  { zh: ['胡珊'], en: ['Roussanne'] },
+  { zh: ['绿维特利纳'], en: ['Gruner Veltliner', 'Grüner Veltliner'] },
+  { zh: ['特浓情'], en: ['Torrontes', 'Torrontés'] },
+  { zh: ['阿斯提可'], en: ['Assyrtiko'] },
+  { zh: ['富尔民特'], en: ['Furmint'] },
+  { zh: ['黑达沃拉'], en: ['Nero d Avola', 'Nero d\'Avola'] },
+  { zh: ['蓝佛朗克'], en: ['Blaufrankisch', 'Blaufränkisch', 'Lemberger'] },
+  { zh: ['茨威格'], en: ['Zweigelt'] },
+  { zh: ['萨佩拉维'], en: ['Saperavi'] },
+  { zh: ['门西亚'], en: ['Mencia', 'Mencía'] },
+  { zh: ['巴加'], en: ['Baga'] },
+  { zh: ['国产多瑞加'], en: ['Touriga Nacional'] },
+  { zh: ['帕洛米诺'], en: ['Palomino'] },
+  { zh: ['白玉霓', '特雷比奥罗'], en: ['Ugni Blanc', 'Trebbiano'] },
+  { zh: ['卡尔卡耐卡'], en: ['Garganega'] },
+  { zh: ['维蒂奇诺'], en: ['Verdicchio'] },
+  { zh: ['西万尼'], en: ['Silvaner'] },
+  { zh: ['玛尔维萨'], en: ['Malvasia'] },
+  { zh: ['萨瓦涅'], en: ['Savagnin'] },
+  { zh: ['普萨'], en: ['Poulsard', 'Ploussard'] },
+  { zh: ['特卢梭'], en: ['Trousseau'] },
+  { zh: ['马瑟兰'], en: ['Marselan'] },
+  { zh: ['丹娜'], en: ['Tannat'] },
+  { zh: ['小西拉'], en: ['Petite Sirah', 'Durif'] },
+  { zh: ['米勒图高'], en: ['Muller-Thurgau', 'Müller-Thurgau'] },
+  { zh: ['阿里高特'], en: ['Aligote', 'Aligoté'] },
+  { zh: ['勃艮第香瓜'], en: ['Melon de Bourgogne', 'Melon B'] },
 ];
+
+/** 兼容旧接口：扁平的 [英文, 中文] 列表 */
+const GRAPE_NAMES = GRAPES.flatMap((g) => g.en.flatMap((en) => g.zh.map((zh) => [en, zh])));
 
 /** 文本里出现的、素材完全不支持的品种名 */
 function unsupportedGrapes(text, materialText) {
   const pool = String(materialText || '').toLowerCase();
-  const byZh = new Map();
-  for (const [en, zh] of GRAPE_NAMES) {
-    if (!byZh.has(zh)) {byZh.set(zh, []);}
-    byZh.get(zh).push(en);
-  }
+
+  // 先收集命中的中文名。短名会被长名吞掉（如「佳美」之于「佳美娜」），避免重复判。
   const hits = [];
-  for (const [zh, ens] of byZh) {
-    if (!text.includes(zh)) {continue;}
-    // 素材里只要出现任一同义词或中文名，就算有据
-    if (pool.includes(zh) || ens.some((en) => pool.includes(en.toLowerCase()))) {continue;}
-    hits.push(`${zh}（${ens[0]}）`);
+  for (const grape of GRAPES) {
+    const zh = grape.zh.find((z) => text.includes(z));
+    if (!zh) {continue;}
+    const pos = text.indexOf(zh);
+    const swallowed = GRAPES.some((other) => other !== grape
+      && other.zh.some((z) => z.length > zh.length && z.includes(zh) && text.indexOf(z) === pos));
+    if (swallowed) {continue;}
+
+    const supported = grape.zh.some((z) => pool.includes(z.toLowerCase()))
+      || grape.en.some((en) => pool.includes(en.toLowerCase()));
+    if (!supported) {hits.push(`${zh}（${grape.en[0]}）`);}
   }
   return hits;
 }

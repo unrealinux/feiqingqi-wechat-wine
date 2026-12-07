@@ -215,6 +215,24 @@ describe('译名雷区', () => {
 });
 
 describe('品种译名与素材一致', () => {
+  test('素材用别名时不算张冠李戴（Chenin / Garnacha / Cabernet）', () => {
+    const head = (title) => ({ title, digest: '', tags: [], content: [] });
+    expect(checkGrapes(head('白诗南'), 'Chenin picked late').errors).toEqual([]);
+    expect(checkGrapes(head('歌海娜'), 'old vine Garnacha').errors).toEqual([]);
+    expect(checkGrapes(head('赤霞珠'), 'Cabernet from Napa').errors).toEqual([]);
+    expect(checkGrapes(head('灰皮诺'), 'Pinot Grigio from Alsace').errors).toEqual([]);
+  });
+
+  test('长名优先：「佳美娜」不会被当成「佳美」', () => {
+    const head = { title: '佳美娜，智利的招牌', digest: '', tags: [], content: [] };
+    expect(checkGrapes(head, 'Carmenere from Chile').errors).toEqual([]);
+  });
+
+  test('真的写错了仍然报错', () => {
+    const head = { title: '雷司令', digest: '', tags: [], content: [] };
+    expect(checkGrapes(head, 'Chardonnay from Burgundy').errors).toHaveLength(1);
+  });
+
   test('素材只写 Chenin 时，标题里的白诗南不算张冠李戴', () => {
     const material = 'Loire sweet wines are made mostly from Chenin, picked late.';
     const spec = {
