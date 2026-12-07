@@ -77,6 +77,8 @@ const GRAPE_NAMES = [
   ['Malbec', '马尔贝克'],
   ['Zinfandel', '仙粉黛'],
   ['Chenin Blanc', '白诗南'],
+  // 素材里常只写 Chenin（卢瓦尔产区报道尤其如此），不加这个别名会误判成张冠李戴
+  ['Chenin', '白诗南'],
   ['Viognier', '维欧尼'],
 ];
 

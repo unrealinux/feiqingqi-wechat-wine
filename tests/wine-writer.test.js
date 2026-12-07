@@ -215,6 +215,17 @@ describe('译名雷区', () => {
 });
 
 describe('品种译名与素材一致', () => {
+  test('素材只写 Chenin 时，标题里的白诗南不算张冠李戴', () => {
+    const material = 'Loire sweet wines are made mostly from Chenin, picked late.';
+    const spec = {
+      title: '卢瓦尔甜白：白诗南为什么越甜越少人喝',
+      digest: '白诗南（Chenin）是卢瓦尔甜酒的主角。',
+      tags: ['白诗南', '卢瓦尔'],
+      content: []
+    };
+    expect(checkGrapes(spec, material).errors).toEqual([]);
+  });
+
   const spec = (text, title = '') => ({ title, digest: '摘要', tags: [], content: [{ type: 'p', text }] });
 
   test('素材是 Sauvignon Blanc，正文写成霞多丽 -> 判为错误', () => {
