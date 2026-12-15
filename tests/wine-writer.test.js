@@ -26,6 +26,7 @@ const {
   checkStructure,
   scoreTitle,
   pickTitle,
+  normalizeBlocks,
   slugify,
   finalizeSpec,
   guardSpec,
@@ -118,6 +119,11 @@ describe('素材格式', () => {
     expect(p).toContain('lead 第一句直接说读者的事');
     expect(p).toContain('清单型');
     expect(p).toContain('至少包含一个 list 或 table');
+  });
+
+  test('传入常青选题时把问题写进提示词', () => {
+    const p = buildUserPrompt({ materials: [], topic: { angle: '家里没酒柜能放多久', structure: '清单型' } });
+    expect(p).toContain('【常青选题】家里没酒柜能放多久');
   });
 
   test('传入栏目时把栏目要求写进提示词', () => {
@@ -320,10 +326,31 @@ describe('数字溯源', () => {
   });
 });
 
+describe('normalizeBlocks', () => {
+  test('剔掉 list/table 上多余的 heading，避免白跑重试', () => {
+    const spec = normalizeBlocks({ content: [
+      { type: 'list', heading: '要点', items: ['a'] },
+      { type: 'table', heading: '表', text: 'x', headers: ['h'], rows: [['v']] },
+      { type: 'tip', heading: '保留', text: 't' }
+    ] });
+    expect(spec.content[0].heading).toBeUndefined();
+    expect(spec.content[1].heading).toBeUndefined();
+    expect(spec.content[1].text).toBeUndefined();
+    expect(spec.content[2].heading).toBe('保留');
+  });
+});
+
 describe('标题候选打分', () => {
   test('数字 / 疑问 / 反差词加分，教材式标题扣分', () => {
     expect(scoreTitle('老酒开瓶翻车？这 3 个坑很多人踩过')).toBeGreaterThan(scoreTitle('佳丽酿：被遗忘的品种正在回潮'));
     expect(scoreTitle('100 块的酒和 1000 块的酒差在哪')).toBeGreaterThan(scoreTitle('葡萄酒的储存方法'));
+  });
+
+  test('带读者身份/利益词的标题胜过生僻品种开头', () => {
+    expect(scoreTitle('第一次买葡萄酒，从哪三瓶开始喝')).toBeGreaterThan(scoreTitle('弗留利：被忽略的白葡萄酒宝藏'));
+    expect(scoreTitle('波特酒怎么选')).toBeLessThan(scoreTitle('送礼买酒，超市这 3 个价位最稳'));
+    expect(scoreTitle('夏布利 2025 年份值不值得等？先看这五个名字'))
+      .toBeLessThan(scoreTitle('第一次买夏布利，别只盯着特级园'));
   });
 
   test('同批候选里不选「酒圈」视角，优先读者场景', () => {
@@ -336,7 +363,8 @@ describe('标题候选打分', () => {
     const spec = { titleCandidates: candidates, content: [] };
     const picked = pickTitle(spec).title;
     expect(picked).not.toContain('酒圈');
-    expect(picked).toBe('仙粉黛，为什么成了感恩节餐桌的固定选项？');
+    // 新规则下「仙粉黛，…」以品种名开头被降权，改选带反差词的这条
+    expect(picked).toBe('别被“果酱味”吓退：仙粉黛配大肉，真香');
   });
 
   test('pickTitle 选最高分，删除 titleCandidates，兼容单标题输出', () => {

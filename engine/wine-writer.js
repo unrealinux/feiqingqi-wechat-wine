@@ -64,6 +64,18 @@ const TERM_GUARD = [
  * 常见葡萄品种：中文名可多个写法，英文名也要覆盖别名。
  * 素材里只写别名（Chenin、Garnacha、Cabernet）时不能误判成张冠李戴。
  */
+const WINE_REGIONS = [
+  '波尔多', '勃艮第', '香槟', '纳帕', '里奥哈', '托斯卡纳', '皮埃蒙特', '阿尔萨斯', '卢瓦尔',
+  '罗讷', '摩泽尔', '华盛顿', '智利', '阿根廷', '新西兰', '马尔堡', '弗留利', '西西里',
+  '西班牙', '意大利', '法国', '德国', '葡萄牙', '南非', '澳大利亚', '加州', '巴罗洛',
+  '基安蒂', '教皇新堡', '博若莱', '撒丁岛', '希腊', '奥地利', '匈牙利',
+  '夏布利', '桑塞尔', '普伊', '希侬', '武弗雷', '波美侯', '圣埃美隆', '梅多克', '玛歌',
+  '波雅克', '格拉夫', '苏玳', '巴巴莱斯科', '蒙塔奇诺', '布鲁奈罗', '阿玛罗尼',
+  '瓦坡里切拉', '苏瓦韦', '杜埃罗', '普里奥拉托', '雪莉', '杜罗', '绿酒', '莱茵',
+  '索诺玛', '俄勒冈', '威拉米特', '哥伦比亚谷', '巴罗萨', '麦克拉伦', '库纳瓦拉',
+  '玛格丽特河', '猎人谷', '霍克斯湾', '中奥塔哥', '门多萨', '斯泰伦博斯', '波特'
+];
+
 const GRAPES = [
   { zh: ['长相思'], en: ['Sauvignon Blanc', 'Fume Blanc'] },
   { zh: ['赤霞珠'], en: ['Cabernet Sauvignon', 'Cabernet', 'Cab Sauv'] },
@@ -184,6 +196,12 @@ function scoreTitle(title) {
   // 「酒圈 / 行业」这类词把读者推远，往行业视角跑的标题降权
   if (/酒圈|行业|业内|从业者/.test(t)) {score -= 2;}
   if (/^[^，。！？：:]{2,7}[：:]/.test(t)) {score -= 3;}
+  // 读者身份 / 利益词：普通人不认识品种产区，但认识「便宜」「送礼」「新手」
+  if (/新手|第一次|入门|送礼|聚餐|家宴|便宜|省钱|避坑|超市|餐厅|酒单|打工人|工资|月薪/.test(t)) {score += 3;}
+  // 以品种名或产区名开头（前 8 个字）→ 划走率高，降权
+  const head = t.slice(0, 8);
+  const zhGrapes = GRAPES.flatMap((g) => g.zh);
+  if (zhGrapes.some((z) => head.startsWith(z)) || WINE_REGIONS.some((r) => head.startsWith(r))) {score -= 3;}
   if ((t.match(/！/g) || []).length >= 2) {score -= 2;}
   return score;
 }
@@ -240,6 +258,26 @@ function buildCaptionFromArticle(spec) {
   const cut = [...text].slice(0, 400).join('');
   const at = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
   return at > 120 ? cut.slice(0, at + 1) : cut;
+}
+
+/**
+ * 模型有时会给 list / table 也带个 heading —— engine 的块契约不允许，
+ * 会白跑一次重试。这里把这类无害的多余字段剔掉（只删明确不允许的）。
+ */
+const BLOCK_EXTRA_FIELDS = {
+  list: ['heading'],
+  table: ['heading', 'text'],
+  img: ['text', 'heading']
+};
+
+function normalizeBlocks(spec) {
+  if (!spec || !Array.isArray(spec.content)) {return spec;}
+  for (const block of spec.content) {
+    if (!block || typeof block !== 'object') {continue;}
+    const extra = BLOCK_EXTRA_FIELDS[block.type];
+    if (extra) {extra.forEach((f) => { if (f in block) {delete block[f];} });}
+  }
+  return spec;
 }
 
 /** 分类白名单（来自 engine/article.js，新增类别请先去那边登记） */
@@ -299,7 +337,7 @@ function buildSystemPrompt() {
  * @param {Date}   [opts.now]
  * @param {string[]} [opts.avoidTitles] 已发过的标题（避免重复选题）
  */
-function buildUserPrompt({ materials = [], category = '', now = new Date(), avoidTitles = [], column = null } = {}) {
+function buildUserPrompt({ materials = [], category = '', now = new Date(), avoidTitles = [], column = null, topic = null } = {}) {
   const today = todayString(now);
   const avoid = avoidTitles.length
     ? `\n\n【已发布过的标题，禁止重复选题】\n${avoidTitles.slice(0, 150).map((t) => `- ${t}`).join('\n')}`
@@ -323,6 +361,10 @@ ${
   column
     ? `【今日栏目】${column.name}（${column.structure}）：${column.hint}\n只要素材能支撑，就按这个栏目写；撑不住就换最贴合素材的写法，不要硬凑。\n\n`
     : ''
+}${
+  topic
+    ? `【常青选题】${topic.angle}（${topic.structure || '清单型'}）\n围绕这个问题组织素材；素材只沾一部分就只写沾得上的那部分，不要编造事实。\n\n`
+    : ''
 }写作要求：
 1. 读者是「想买酒、想配菜、怕被坑」的普通人，不是行业从业者。
    从素材里提炼的必须是一个**读者能直接用的结论**（怎么选、怎么配、怎么存、值不值、什么时候喝），
@@ -331,7 +373,8 @@ ${
    标题也只能描述主线那一件事，不得把第二个素材并列到标题里。
 2. 给 3 个**角度不同**的标题候选（12~22 字）：分别走「具体场景」「反差/避坑」「疑问」。
    用「场景 / 利益点 + 反差或疑问」给人点开的理由；反差必须落在同一件事上，不要把两条不相干的素材硬拼；
-   不要写成「品种名或产区名 + 冒号」的教材式标题，不要「盘点/速递/日报」，不要 emoji 堆砌；标题里的数字必须来自素材。
+   标题必须带**读者身份或利益词**之一（新手/第一次/送礼/聚餐/家宴/便宜/省钱/避坑/超市/餐厅/酒单/打工人），
+   并且**不得以品种名或产区名开头**；不要「品种名：」的教材式标题，不要「盘点/速递/日报」，不要 emoji 堆砌；标题里的数字必须来自素材。
    系统会按规则从 3 个里挑 1 个，不需要你自己选。
 3. 结构：title -> subtitle -> lead -> 3~6 个 h2（每个 h2 下 2~4 个 p，可用 list/tip/table 增强）-> end。
    lead 第一句直接说读者的事（出现「你」或明确的场景），**禁止**以「据…报道」「最近」「每年」开头，来源标注放到第二段。
@@ -641,7 +684,9 @@ module.exports = {
   findUngroundedHeadNumbers,
   scoreTitle,
   pickTitle,
+  normalizeBlocks,
   buildCaptionFromArticle,
+  WINE_REGIONS,
   checkStructure,
   slugify,
   finalizeSpec,
