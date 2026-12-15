@@ -53,6 +53,9 @@ try {
 const { validateSpec, buildArticle, articleStats } = require('../engine/article');
 const { parseArgs, processOne } = require('../engine/cli');
 const { alert } = require('./notifier');
+const {
+  loadTopics, loadTopicState, saveTopicState, pickTopic, recordTopic, countRecentTopics, WEEKLY_QUOTA, DEFAULT_MIN_SCORE
+} = require('./topics');
 const { LLMUnavailableError, chat, pickProvider } = require('../engine/llm');
 const {
   ALLOWED_CATEGORIES,
@@ -63,6 +66,7 @@ const {
   finalizeSpec,
   guardSpec,
   pickTitle,
+  normalizeBlocks,
   buildCaptionFromArticle,
   scoreTitle,
   slugify,
@@ -218,13 +222,14 @@ async function generateSpec({
   avoidTitles = [],
   provider = '',
   column = null,
+  topic = null,
   now = new Date(),
   deps = {},
   log = () => {},
 }) {
   const callChat = deps.chat || chat;
   const materialText = formatMaterials(materials);
-  const userPrompt = buildUserPrompt({ materials, category, now, avoidTitles, column });
+  const userPrompt = buildUserPrompt({ materials, category, now, avoidTitles, column, topic });
   const messages = [
     { role: 'system', content: buildSystemPrompt() },
     { role: 'user', content: userPrompt },
@@ -251,7 +256,7 @@ async function generateSpec({
       log(`   🤖 第 ${attempt} 次生成 · ${res.provider}/${res.model} · ${res.text.length} 字符`);
       lastRaw = res.text;
 
-      const raw = extractJson(res.text);
+      const raw = normalizeBlocks(extractJson(res.text));
       const pickedTitle = pickTitle(raw);
       if (pickedTitle.candidates.length) {
         const shown = pickedTitle.candidates.map((t) => `「${t}」`).join(' / ');
@@ -270,6 +275,7 @@ async function generateSpec({
       });
       // 平台把已发表图文转成「图片消息」时正文是空的，这里先把文案备好
       spec.wechatPicCaption = buildCaptionFromArticle(spec);
+      if (topic) {spec.topicId = topic.id;}
       const errors = validateSpec(spec);
       if (errors.length) {
         throw new Error(`引擎校验不通过: ${errors.join('; ')}`);
@@ -419,6 +425,22 @@ async function main() {
   const category = cli.category || pickCategory({ materialCategories });
   const column = pickColumn();
   say(`📅 今日栏目：${column.name}（${column.structure}）`);
+
+  // 常青选题：先想清楚普通读者会点开什么问题，再拿素材去支撑它
+  const materialText = materials.map((m) => `${m.title || ''} ${(m.content || []).map((b) => b.text || '').join(' ')}`).join('\n');
+  const recentSpecs = Object.values(state.articles || {}).map((a) => ({ topicId: a.topicId, createdAt: a.createdAt }));
+  const quotaMet = countRecentTopics(recentSpecs) >= WEEKLY_QUOTA;
+  const topicState = loadTopicState();
+  const pickedTopic = pickTopic({
+    topics: loadTopics(),
+    text: materialText,
+    state: topicState,
+    minScore: quotaMet ? DEFAULT_MIN_SCORE : 1
+  });
+  const topic = pickedTopic ? pickedTopic.topic : null;
+  if (topic) {
+    say(`🌱 常青选题：${topic.angle}（命中 ${pickedTopic.score} 个关键词${quotaMet ? '' : '，补本周配额'}）`);
+  }
   if (!cli.category) {
     say(category
       ? `🧭 分类轮转：${category}（最近 ${CATEGORY_WINDOW} 篇里最少）`
@@ -429,6 +451,7 @@ async function main() {
       materials,
       category,
       column,
+      topic,
       avoidTitles: recentTitles({ state }),
       provider: cli.provider,
       log: say,
@@ -494,7 +517,9 @@ async function main() {
     createdAt: new Date().toISOString(),
     provider: generated.provider,
     model: generated.model,
+    ...(spec.topicId ? { topicId: spec.topicId } : {}),
   };
+  if (spec.topicId) {saveTopicState(recordTopic(loadTopicState(), spec.topicId));}
   saveState(state);
 
   const archived = archiveMaterials(picked);
