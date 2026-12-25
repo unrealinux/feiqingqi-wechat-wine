@@ -171,6 +171,18 @@ describe('extractJson', () => {
     const raw = '{"a":"他说：\\"你好\\"，又："好的""}';
     expect(extractJson(raw)).toEqual({ a: '他说："你好"，又："好的"' });
   });
+
+  test('兜底修复漏逗号 / 尾逗号 / 字符串里的裸换行', () => {
+    expect(extractJson('{"a": "b" "c": "d"}')).toEqual({ a: 'b', c: 'd' });
+    expect(extractJson('{"content":[{"type":"p","text":"a"} {"type":"p","text":"b"}]}'))
+      .toEqual({ content: [{ type: 'p', text: 'a' }, { type: 'p', text: 'b' }] });
+    expect(extractJson('{"a":[1 2 3,]}')).toEqual({ a: [1, 2, 3] });
+    expect(extractJson('{"a":"第一行\n第二行"}')).toEqual({ a: '第一行\n第二行' });
+  });
+
+  test('截断的 JSON 不会被静默补全（仍抛错）', () => {
+    expect(() => extractJson('{"content":[{"type":"p","text":"写到一半')).toThrow();
+  });
 });
 
 describe('数字工具', () => {
@@ -327,16 +339,25 @@ describe('数字溯源', () => {
 });
 
 describe('normalizeBlocks', () => {
-  test('剔掉 list/table 上多余的 heading，避免白跑重试', () => {
+  test('按块契约剔掉多余字段（list 的 heading/text、table 的 text 等），避免白跑重试', () => {
     const spec = normalizeBlocks({ content: [
-      { type: 'list', heading: '要点', items: ['a'] },
+      { type: 'list', heading: '要点', text: '多余', items: ['a'] },
       { type: 'table', heading: '表', text: 'x', headers: ['h'], rows: [['v']] },
-      { type: 'tip', heading: '保留', text: 't' }
+      { type: 'tip', heading: '保留', text: 't' },
+      { type: 'p', text: '正文', bogus: 1 }
     ] });
     expect(spec.content[0].heading).toBeUndefined();
+    expect(spec.content[0].text).toBeUndefined();
     expect(spec.content[1].heading).toBeUndefined();
     expect(spec.content[1].text).toBeUndefined();
     expect(spec.content[2].heading).toBe('保留');
+    expect(spec.content[3].bogus).toBeUndefined();
+    expect(spec.content[3].text).toBe('正文');
+  });
+
+  test('未知块类型保留原样，交给 validateSpec 明确报错', () => {
+    const spec = normalizeBlocks({ content: [{ type: 'weird', text: 'x', foo: 1 }] });
+    expect(spec.content[0]).toEqual({ type: 'weird', text: 'x', foo: 1 });
   });
 });
 

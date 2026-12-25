@@ -55,6 +55,7 @@ const PROVIDERS = {
     fallbackModel: 'glm-4.5-flash',
     baseUrlEnv: 'GLM_BASE_URL',
     modelEnv: 'GLM_TEXT_MODEL',
+    maxTokensEnv: 'GLM_MAX_TOKENS',
   },
   zai: {
     label: 'Z.ai GLM',
@@ -63,6 +64,7 @@ const PROVIDERS = {
     model: 'glm-4.5-flash',
     baseUrlEnv: 'ZAI_BASE_URL',
     modelEnv: 'ZAI_TEXT_MODEL',
+    maxTokensEnv: 'ZAI_MAX_TOKENS',
   },
   deepseek: {
     label: 'DeepSeek',
@@ -71,6 +73,7 @@ const PROVIDERS = {
     model: 'deepseek-chat',
     baseUrlEnv: 'DEEPSEEK_BASE_URL',
     modelEnv: 'DEEPSEEK_TEXT_MODEL',
+    maxTokensEnv: 'DEEPSEEK_MAX_TOKENS',
   },
   siliconflow: {
     label: 'SiliconFlow',
@@ -79,6 +82,7 @@ const PROVIDERS = {
     model: 'Qwen/Qwen2.5-7B-Instruct',
     baseUrlEnv: 'SILICONFLOW_BASE_URL',
     modelEnv: 'SILICONFLOW_TEXT_MODEL',
+    maxTokensEnv: 'SILICONFLOW_MAX_TOKENS',
   },
   dashscope: {
     label: '阿里百炼（Qwen）',
@@ -87,6 +91,7 @@ const PROVIDERS = {
     model: 'qwen-turbo',
     baseUrlEnv: 'DASHSCOPE_BASE_URL',
     modelEnv: 'DASHSCOPE_TEXT_MODEL',
+    maxTokensEnv: 'DASHSCOPE_MAX_TOKENS',
   },
   agnes: {
     label: 'Agnes（文本）',
@@ -97,6 +102,7 @@ const PROVIDERS = {
     model: 'agnes-3.0-flash',
     baseUrlEnv: 'AGNES_TEXT_BASE_URL',
     modelEnv: 'AGNES_TEXT_MODEL',
+    maxTokensEnv: 'AGNES_TEXT_MAX_TOKENS',
   },
   openai: {
     label: 'OpenAI 兼容',
@@ -105,6 +111,7 @@ const PROVIDERS = {
     model: 'gpt-4o-mini',
     baseUrlEnv: 'OPENAI_BASE_URL',
     modelEnv: 'OPENAI_TEXT_MODEL',
+    maxTokensEnv: 'OPENAI_TEXT_MAX_TOKENS',
   },
 };
 
@@ -124,6 +131,7 @@ function resolveProvider(name, env = process.env) {
     if (env[k]) {apiKey = String(env[k]).trim(); break;}
   }
   if (!apiKey) {return null;}
+  const rawMaxTokens = Number((spec.maxTokensEnv && env[spec.maxTokensEnv]) || spec.maxTokens || 8000);
   return {
     name,
     label: spec.label,
@@ -131,6 +139,9 @@ function resolveProvider(name, env = process.env) {
     baseUrl: (spec.baseUrlEnv && env[spec.baseUrlEnv]) || spec.baseUrl,
     model: (spec.modelEnv && env[spec.modelEnv]) || spec.model,
     fallbackModel: spec.fallbackModel || '',
+    // 单次输出上限：不同服务差很多（DeepSeek 官方 8192、Ark 32768），
+    // 生成侧可以请求更多，真正发请求前在这里按 provider 上限夹一下。
+    maxTokens: Number.isFinite(rawMaxTokens) && rawMaxTokens > 0 ? rawMaxTokens : 8000,
   };
 }
 
@@ -198,11 +209,13 @@ async function chat(opts = {}) {
   const timeout = opts.timeout || 180000;
   const retries = opts.retries === undefined ? 1 : opts.retries;
   const model = opts.model || (opts.fallbackModel && chosen.fallbackModel) || chosen.model;
+  const requestedMaxTokens = opts.maxTokens === undefined ? 6000 : opts.maxTokens;
+  const maxTokens = Math.min(requestedMaxTokens, chosen.maxTokens);
   const payload = buildPayload({
     model,
     messages: opts.messages,
     temperature: opts.temperature,
-    maxTokens: opts.maxTokens,
+    maxTokens,
   });
   const url = `${String(chosen.baseUrl).replace(/\/+$/, '')}/chat/completions`;
 

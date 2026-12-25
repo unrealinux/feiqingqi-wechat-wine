@@ -39,6 +39,12 @@ describe('provider 解析', () => {
     });
     expect(p.model).toBe('glm-x');
     expect(p.baseUrl).toBe('http://local/v1');
+    expect(p.maxTokens).toBe(8000);
+  });
+
+  test('maxTokens 默认 8000，可用 provider 对应的环境变量调高', () => {
+    expect(resolveProvider('deepseek', { DEEPSEEK_API_KEY: 'k' }).maxTokens).toBe(8000);
+    expect(resolveProvider('deepseek', { DEEPSEEK_API_KEY: 'k', DEEPSEEK_MAX_TOKENS: '20000' }).maxTokens).toBe(20000);
   });
 
   test('未知 provider 名返回 null', () => {
@@ -113,6 +119,22 @@ describe('chat', () => {
     await expect(chat(chatOpts(axios, { env: {} }))).rejects.toThrow(LLMUnavailableError);
     await expect(chat(chatOpts(axios, { env: {} }))).rejects.toThrow(NO_PROVIDER_MSG);
     expect(axios.calls).toHaveLength(0);
+  });
+
+  test('请求的 maxTokens 会被 provider 上限夹住（避免超过 DeepSeek 官方 8192）', async () => {
+    const axios = fakeAxios([{ choices: [{ message: { content: '正文' } }] }]);
+    await chat(chatOpts(axios, { maxTokens: 20000 }));
+    expect(axios.calls[0].payload.max_tokens).toBe(8000);
+  });
+
+  test('provider 通过环境变量放宽 maxTokens 时按请求值发送', async () => {
+    const axios = fakeAxios([{ choices: [{ message: { content: '正文' } }] }]);
+    await chat(chatOpts(axios, {
+      provider: 'deepseek',
+      maxTokens: 20000,
+      env: { DEEPSEEK_API_KEY: 'k', DEEPSEEK_MAX_TOKENS: '20000' },
+    }));
+    expect(axios.calls[0].payload.max_tokens).toBe(20000);
   });
 
   test('成功时返回文本、provider 与实际使用的模型', async () => {

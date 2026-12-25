@@ -79,7 +79,7 @@ const INCOMING_DIR = path.join(ARTICLES_DIR, '_incoming');
 const REVIEW_DIR = path.join(ARTICLES_DIR, '_review');
 const STATE_PATH = path.join(ROOT, 'logs', 'generate-state.json');
 
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 4;
 
 /** 把用过的素材移到 _incoming/_used/，避免 _incoming 只进不出 */
 function archiveMaterials(files, dir = INCOMING_DIR) {
@@ -245,16 +245,21 @@ async function generateSpec({
           messages[0],
           { role: 'user', content: userPrompt },
           { role: 'assistant', content: '(上一次输出不合格，已丢弃)' },
-          { role: 'user', content: `上一次输出不合格，原因：${lastErr}\n请修正后重新输出**完整**的 JSON 对象。` },
+          { role: 'user', content: `上一次输出不合格，原因：${lastErr}\n请修正后重新输出**完整**的 JSON 对象：只输出纯 JSON，不要 Markdown 代码块或解释；确保所有括号与引号闭合、字符串里的引号已转义、数组与对象元素之间都有逗号，不要给内容块添加未声明的字段。` },
         ],
         temperature: attempt === 1 ? 0.85 : 0.6,
         fallbackModel: attempt === MAX_ATTEMPTS,
-        maxTokens: 8000,
+        maxTokens: 20000,
         timeout: 300000,
         retries: attempt === 1 ? 1 : 0,
       });
       log(`   🤖 第 ${attempt} 次生成 · ${res.provider}/${res.model} · ${res.text.length} 字符`);
       lastRaw = res.text;
+
+      const finishReason = res.raw && res.raw.choices && res.raw.choices[0] && res.raw.choices[0].finish_reason;
+      if (finishReason === 'length') {
+        throw new Error('模型输出因长度上限被截断（finish_reason=length），请输出完整 JSON');
+      }
 
       const raw = normalizeBlocks(extractJson(res.text));
       const pickedTitle = pickTitle(raw);

@@ -20,6 +20,7 @@
  */
 
 const { CATEGORIES, DEFAULT_AUTHOR } = require('./article');
+const { BLOCK_SPEC } = require('./blocks');
 
 /** 渲染主题：rich 是第二代模板（有主题色、丢块问题已修），新稿一律用它。 */
 const DEFAULT_THEME = 'rich';
@@ -261,21 +262,20 @@ function buildCaptionFromArticle(spec) {
 }
 
 /**
- * 模型有时会给 list / table 也带个 heading —— engine 的块契约不允许，
- * 会白跑一次重试。这里把这类无害的多余字段剔掉（只删明确不允许的）。
+ * 模型偶尔会给内容块多塞一两个无关字段（例如 list 带 text / heading），
+ * engine 的块契约不允许，会白跑一次重试。这里直接按 BLOCK_SPEC 把
+ * 未声明的字段剔掉；未知块类型保留原样，交给 validateSpec 明确报错。
  */
-const BLOCK_EXTRA_FIELDS = {
-  list: ['heading'],
-  table: ['heading', 'text'],
-  img: ['text', 'heading']
-};
-
 function normalizeBlocks(spec) {
   if (!spec || !Array.isArray(spec.content)) {return spec;}
   for (const block of spec.content) {
     if (!block || typeof block !== 'object') {continue;}
-    const extra = BLOCK_EXTRA_FIELDS[block.type];
-    if (extra) {extra.forEach((f) => { if (f in block) {delete block[f];} });}
+    const contract = BLOCK_SPEC[block.type];
+    if (!contract) {continue;}
+    const allowed = new Set(['type', ...(contract.required || []), ...(contract.optional || [])]);
+    for (const field of Object.keys(block)) {
+      if (!allowed.has(field)) {delete block[field];}
+    }
   }
   return spec;
 }
@@ -434,6 +434,106 @@ function escapeStrayQuotes(text) {
   return out;
 }
 
+/** 转义字符串值里未转义的换行/制表符等控制字符。 */
+function escapeControlCharsInStrings(text) {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!inString) {
+      out += ch;
+      if (ch === '"') {inString = true;}
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch + (text[i + 1] || '');
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      continue;
+    }
+    if (ch === '\n') {out += '\\n'; continue;}
+    if (ch === '\r') {out += '\\r'; continue;}
+    if (ch === '\t') {out += '\\t'; continue;}
+    if (ch.charCodeAt(0) < 0x20) {
+      out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * 修复模型高频 JSON 语法错误：漏逗号、尾逗号、字符串里裸换行。
+ * 只做结构性小修，不猜内容；截断/严重损坏仍交给 JSON.parse 报错（fail-closed）。
+ */
+function repairJsonSyntax(text) {
+  const src = escapeControlCharsInStrings(text);
+  let out = '';
+  let inString = false;
+  let prev = 'other'; // 'valueEnd' | 'other'
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inString) {
+      out += ch;
+      if (ch === '\\') {
+        out += src[i + 1] || '';
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+        prev = 'valueEnd';
+      }
+      continue;
+    }
+    if (/\s/.test(ch)) {out += ch; continue;}
+    if (ch === '"') {
+      if (prev === 'valueEnd') {out += ',';}
+      out += ch;
+      inString = true;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      if (prev === 'valueEnd') {out += ',';}
+      out += ch;
+      prev = 'other';
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      // 去掉闭括号前的尾逗号
+      out = out.replace(/,\s*$/, '');
+      out += ch;
+      prev = 'valueEnd';
+      continue;
+    }
+    if (ch === ',') {
+      out += ch;
+      prev = 'other';
+      continue;
+    }
+    if (ch === ':') {
+      out += ch;
+      prev = 'other';
+      continue;
+    }
+    // 数字 / true / false / null 等字面量：整段读取，避免逐字符误插逗号
+    const m = src.slice(i).match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|^(?:true|false|null)/);
+    if (m) {
+      if (prev === 'valueEnd') {out += ',';}
+      out += m[0];
+      i += m[0].length - 1;
+      prev = 'valueEnd';
+      continue;
+    }
+    out += ch;
+    prev = 'other';
+  }
+  return out;
+}
+
 /** 去掉 Markdown 围栏、截取第一个完整 JSON 对象。 */
 function extractJson(raw) {
   let text = String(raw || '').trim();
@@ -447,12 +547,18 @@ function extractJson(raw) {
   try {
     return JSON.parse(json);
   } catch (err) {
-    // shortcut: 只补裸引号这一种模型高频错误；仍失败就抛原始错误，保持 fail-closed
-    try {
-      return JSON.parse(escapeStrayQuotes(json));
-    } catch {
-      throw err;
+    // 只修常见语法问题；修不好仍抛原始错误，保持 fail-closed
+    const candidates = [
+      escapeStrayQuotes(json),
+      repairJsonSyntax(json),
+      repairJsonSyntax(escapeStrayQuotes(json)),
+    ];
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch { /* 试下一种修法 */ }
     }
+    throw err;
   }
 }
 

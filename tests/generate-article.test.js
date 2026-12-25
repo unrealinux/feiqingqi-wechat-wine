@@ -224,6 +224,8 @@ describe('generateSpec', () => {
     expect(validateSpec(r.spec)).toEqual([]);
     expect(() => buildArticle(r.spec)).not.toThrow();
     expect(chatFn.calls).toHaveLength(1);
+    // Ark 这类带 reasoning 的模型会把思考 token 算进 max_tokens，请求上限留足余量
+    expect(chatFn.calls[0].maxTokens).toBeGreaterThanOrEqual(16000);
     expect(r.spec.name).toMatch(/^ai_wine_\d{8}_/);
     expect(r.spec.publishDate).toMatch(/^\d{8}$/);
     // 平台把图文转成贴图时正文是空的，生成阶段就把文案存好
@@ -244,9 +246,9 @@ describe('generateSpec', () => {
 
   test('最后一次尝试会切到升档模型', async () => {
     const short = { title: 'T', digest: 'd', category: 'wine-knowledge', tags: ['a', 'b', 'c'], content: [{ type: 'p', text: '短' }] };
-    const chatFn = fakeChat([short, short, goodSpec('升档救回')]);
+    const chatFn = fakeChat([short, short, short, goodSpec('升档救回')]);
     const r = await generateSpec({ materials: [material], deps: { chat: chatFn } });
-    expect(chatFn.calls[2].fallbackModel).toBe(true);
+    expect(chatFn.calls[MAX_ATTEMPTS - 1].fallbackModel).toBe(true);
     expect(r.model).toBe('fallback-model');
     expect(r.spec.title).toBe('升档救回');
   });
@@ -270,6 +272,25 @@ describe('generateSpec', () => {
   test('模型调用直接失败（无 key / 全挂）-> 抛错，不做任何降级伪造', async () => {
     const chatFn = fakeChat([new Error('LLM 不可用')]);
     await expect(generateSpec({ materials: [material], deps: { chat: chatFn } })).rejects.toThrow(/LLM 不可用/);
+  });
+
+  test('模型因长度上限被截断（finish_reason=length）-> 明确报错并重试，不解析残稿', async () => {
+    let n = 0;
+    const chatFn = () => {
+      n += 1;
+      if (n === 1) {
+        return Promise.resolve({
+          text: '{"title":"半截',
+          provider: 'fake',
+          model: 'm',
+          raw: { choices: [{ finish_reason: 'length' }] },
+        });
+      }
+      return Promise.resolve({ text: JSON.stringify(goodSpec('截断后重试成功')), provider: 'fake', model: 'm' });
+    };
+    const r = await generateSpec({ materials: [material], deps: { chat: chatFn } });
+    expect(r.spec.title).toBe('截断后重试成功');
+    expect(n).toBe(2);
   });
 
   test('模型输出根本不是 JSON -> 重试', async () => {
